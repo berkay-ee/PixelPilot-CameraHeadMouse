@@ -15,6 +15,7 @@ from src.gui.mouse_bindings import MouseBindingsPage
 from src.gui.apps import AppsPage
 from src.gui.gesture_determine import GestureDeterminePage
 from src.gui.template import TemplatePage, COLOR_TEMPLATES
+from src.gui.scroll import AccessibleScrollContainer
 from src.core.dwell_clicker import DwellClicker
 from src.core.head_tracker import HeadMouseController
 
@@ -95,7 +96,7 @@ class PixelPilotApp:
         # 1. Core services
         self.dwell_clicker = DwellClicker()
 
-        # 2. Views (Dependency Injection)
+       # 2. Views (Dependency Injection)
         self.mouse_bindings_page = MouseBindingsPage(
             dwell_clicker=self.dwell_clicker,
             on_click_method_changed=self._on_click_method_changed,
@@ -107,6 +108,13 @@ class PixelPilotApp:
             mouse_bindings_page=self.mouse_bindings_page,
             current_theme=self.current_theme,
         )
+        self.gesture_determine_page = GestureDeterminePage(
+            mouse_controller=self.mouse_controller,
+            gesture_engine=self.camera_page.gesture_engine,
+            current_theme=self.current_theme,
+        )
+        self.camera_page.gesture_determine_page = self.gesture_determine_page
+
         self.desktop_page = DesktopPage(
             mouse_controller=self.mouse_controller,
             dwell_clicker=self.dwell_clicker,
@@ -124,10 +132,7 @@ class PixelPilotApp:
             ),
             Route.MOUSE_BINDINGS: self.mouse_bindings_page,
             Route.APPS: AppsPage(self.page, current_theme=self.current_theme),
-            Route.FACE_GESTURE: GestureDeterminePage(
-                mouse_controller=self.mouse_controller,
-                current_theme=self.current_theme,
-            ),
+            Route.FACE_GESTURE: self.gesture_determine_page,
             Route.TEMPLATES: TemplatePage(
                 on_theme_select=self.apply_theme,
                 on_preset_select=self.apply_preset,
@@ -135,13 +140,12 @@ class PixelPilotApp:
             ),
         }
 
-        # 4. Layout
+        # 4. Layout (with Accessible Up/Down Scroll Rail)
         self.sidebar = Sidebar(on_menu_click=self.change_page, current_theme=self.current_theme)
-        self.content_area = ft.Container(
+        self.content_area = AccessibleScrollContainer(
             content=self.pages[Route.DESKTOP],
+            current_theme=self.current_theme,
             padding=30,
-            expand=True,
-            bgcolor=self.current_theme["bg"],
         )
         self.page.add(ft.Row([self.sidebar, self.content_area], expand=True, spacing=0))
 
@@ -163,12 +167,12 @@ class PixelPilotApp:
         self.current_theme = theme_dict
         self.page.theme_mode = theme_dict["theme_mode"]
         self.page.bgcolor = theme_dict["bg"]
-        self.content_area.bgcolor = theme_dict["bg"]
 
         self.sidebar.apply_theme(theme_dict)
         for view in self.pages.values():
             view.apply_theme(theme_dict)
 
+        self.content_area.apply_theme(theme_dict)
         self.page.update()
 
     def apply_preset(self, preset_dict: dict) -> None:
@@ -192,7 +196,7 @@ class PixelPilotApp:
         try:
             route = Route(route_name.strip())
         except ValueError:
-            self.content_area.content = ft.Text(f"{route_name} Ekranı", size=20)
+            self.content_area.set_content(ft.Text(f"{route_name} Ekranı", size=20), show_rail=False)
             self.page.update()
             return
 
@@ -204,7 +208,8 @@ class PixelPilotApp:
         elif hasattr(target_page, "on_enter"):
             target_page.on_enter()
 
-        self.content_area.content = target_page
+        show_rail = route not in (Route.CAMERA,)
+        self.content_area.set_content(target_page, show_rail=show_rail)
         self.page.update()
 
 
@@ -212,6 +217,7 @@ def main(page: ft.Page) -> None:
     controller = HeadMouseController()
     profiler = SystemProfiler(duration_seconds=60, output_path="system_performance.pdf")
     PixelPilotApp(page, mouse_controller=controller, profiler=profiler)
+
 
 if __name__ == "__main__":
     ft.run(main)

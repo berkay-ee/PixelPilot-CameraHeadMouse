@@ -71,6 +71,7 @@ class CameraPage(ft.Container):
         super().__init__()
         self.main_page = main_page
         self.mouse_bindings_page = mouse_bindings_page
+        self.gesture_determine_page = None
         self.expand = True
         self.padding = 30
         self.bgcolor = ft.Colors.TRANSPARENT
@@ -147,6 +148,16 @@ class CameraPage(ft.Container):
         )
 
         self.build_ui()
+
+    @staticmethod
+    def _is_control_mounted(control: Optional[ft.Control]) -> bool:
+        """Safely checks whether a Flet control is currently attached to a Page."""
+        if control is None:
+            return False
+        try:
+            return control.page is not None
+        except RuntimeError:
+            return False
 
     def _on_mode_changed(self, mode_name: str) -> None:
         """Callback invoked by InteractionModeController when the user cycles modes."""
@@ -324,15 +335,26 @@ class CameraPage(ft.Container):
                     if gesture:
                         self.executor.handle_gesture(gesture)
 
-            # 2. Render preview frame
-            small_frame = cv2.resize(frame, (480, 360))
-            _, buffer = cv2.imencode(".jpg", small_frame, [cv2.IMWRITE_JPEG_QUALITY, 50])
-            base64_str = base64.b64encode(buffer).decode("utf-8")
-            self.cam_image.src = f"data:image/jpeg;base64,{base64_str}"
-            try:
-                self.cam_image.update()
-            except Exception:
-                pass
+                # Safely update live Pitch / Yaw / Blink EAR gauges only when Face Gesture page is mounted
+                if self._is_control_mounted(self.gesture_determine_page):
+                    p = getattr(self.mouse_controller, "latest_pitch", 0.0)
+                    y = getattr(self.mouse_controller, "latest_yaw", 0.0)
+                    self.gesture_determine_page.update_live_data(p, y)
+
+            # 2. Render preview frame only when CameraPage or MiniHUD is actually visible
+            preview_needed = self.is_hud_mode or self._is_control_mounted(self.cam_image)
+            base64_str = ""
+            if preview_needed:
+                small_frame = cv2.resize(frame, (480, 360))
+                _, buffer = cv2.imencode(".jpg", small_frame, [cv2.IMWRITE_JPEG_QUALITY, 50])
+                base64_str = base64.b64encode(buffer).decode("utf-8")
+
+                if self._is_control_mounted(self.cam_image):
+                    self.cam_image.src = f"data:image/jpeg;base64,{base64_str}"
+                    try:
+                        self.cam_image.update()
+                    except Exception:
+                        pass
 
             # 3. Camera-only MiniHUD telemetry update
             if self.is_hud_mode and self.hud_widget is not None:

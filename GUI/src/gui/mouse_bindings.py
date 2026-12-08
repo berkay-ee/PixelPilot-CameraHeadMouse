@@ -4,10 +4,24 @@ import flet as ft
 from src.gui.CamCursor_control import LevelSelector
 
 
+def _tint(color: str, opacity: float, fallback: str) -> str:
+    """Returns a softly tinted version of the theme primary color."""
+    try:
+        return ft.Colors.with_opacity(opacity, color)
+    except Exception:
+        return fallback
+
+
 class MouseBindingsPage(ft.Container):
     """GUI view for configuring click execution methods (dwell/blink) and dwell timing."""
 
     DWELL_STEP_S = 0.15
+
+    CLICK_METHODS = [
+        ("dwell", "Use Dwell Click (Hover to click)", None),
+        ("blink", "Use Eye Blink (Blink to click)", "Do not use with glasses"),
+        ("none", "None (Disable Clicks)", None),
+    ]
 
     def __init__(
         self,
@@ -36,21 +50,8 @@ class MouseBindingsPage(ft.Container):
             self.dwell_clicker.enabled = True
 
         self.mode_display = ft.Text("Current Action: Left Click", size=22, weight=ft.FontWeight.BOLD)
-        self.method_selector = ft.RadioGroup(
-            content=ft.Row(
-                [
-                    ft.Radio(value="dwell", label="Use Dwell Click (Hover to click)"),
-                    ft.Container(width=20),
-                    ft.Radio(value="blink", label="Use Eye Blink (Blink to click)"),
-                    ft.Container(width=20),
-                    ft.Radio(value="none", label="None (Disable Clicks)"),
-                ],
-                wrap=True,
-            ),
-            value=self.active_click_method,
-            on_change=self.toggle_click_method,
-        )
         self.dwell_time_label = ft.Text("", size=14, weight=ft.FontWeight.BOLD)
+        self._method_rows: dict[str, tuple[ft.Container, ft.Text]] = {}
 
         self.build_ui()
 
@@ -66,20 +67,99 @@ class MouseBindingsPage(ft.Container):
         theme = self.current_theme
         side = ft.BorderSide(1, theme["border"])
         return ft.Container(
-            content=ft.Column([
-                ft.Row([
-                    ft.Icon(icon, color=theme["primary"]),
-                    ft.Text(title, size=18, weight=ft.FontWeight.BOLD, color=theme["text"]),
-                ]),
-                ft.Divider(height=10, color=ft.Colors.TRANSPARENT),
-                content,
-            ]),
+            content=ft.Column(
+                [
+                    ft.Row([
+                        ft.Icon(icon, color=theme["primary"]),
+                        ft.Text(title, size=18, weight=ft.FontWeight.BOLD, color=theme["text"]),
+                    ]),
+                    ft.Divider(height=10, color=ft.Colors.TRANSPARENT),
+                    content,
+                ],
+                horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+            ),
             padding=24,
             bgcolor=theme["surface"],
             border_radius=12,
             border=ft.Border(top=side, right=side, bottom=side, left=side),
             shadow=ft.BoxShadow(blur_radius=12, color=ft.Colors.BLACK_12),
         )
+
+    def _build_method_selector(self) -> ft.Column:
+        theme = self.current_theme
+        self._method_rows.clear()
+        rows: list[ft.Control] = []
+
+        for key, label, warning in self.CLICK_METHODS:
+            is_selected = (key == self.active_click_method)
+
+            label_text = ft.Text(
+                label,
+                size=15,
+                weight=ft.FontWeight.BOLD if is_selected else ft.FontWeight.NORMAL,
+                color=theme["primary"] if is_selected else theme["text"],
+            )
+
+            row_controls: list[ft.Control] = [label_text]
+            if warning:
+                row_controls.extend([
+                    ft.Icon(ft.Icons.WARNING, color=ft.Colors.RED, size=16),
+                    ft.Text(
+                        warning,
+                        color=ft.Colors.RED,
+                        size=12,
+                        weight=ft.FontWeight.BOLD,
+                    ),
+                ])
+
+            side = ft.BorderSide(2, theme["primary"]) if is_selected else ft.BorderSide(1, theme["border"])
+            row_container = ft.Container(
+                content=ft.Row(
+                    row_controls,
+                    spacing=10,
+                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    wrap=True,
+                ),
+                padding=ft.Padding.symmetric(horizontal=18, vertical=16),
+                border_radius=10,
+                bgcolor=_tint(theme["primary"], 0.14, theme["bg"]) if is_selected else theme["bg"],
+                border=ft.Border(top=side, right=side, bottom=side, left=side),
+                ink=True,
+                on_click=lambda _e, method=key: self.select_click_method(method),
+            )
+
+            self._method_rows[key] = (row_container, label_text)
+            rows.append(row_container)
+
+        return ft.Column(
+            rows,
+            spacing=10,
+            horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+        )
+
+    def select_click_method(self, method: str) -> None:
+        self.active_click_method = method
+        print(f"[MouseBindings] Active click method changed -> {self.active_click_method}")
+
+        theme = self.current_theme
+        for key, (container, label_text) in self._method_rows.items():
+            is_selected = (key == method)
+            side = ft.BorderSide(2, theme["primary"]) if is_selected else ft.BorderSide(1, theme["border"])
+
+            container.bgcolor = _tint(theme["primary"], 0.14, theme["bg"]) if is_selected else theme["bg"]
+            container.border = ft.Border(top=side, right=side, bottom=side, left=side)
+            label_text.weight = ft.FontWeight.BOLD if is_selected else ft.FontWeight.NORMAL
+            label_text.color = theme["primary"] if is_selected else theme["text"]
+
+            try:
+                container.update()
+            except Exception:
+                pass
+
+        if self.dwell_clicker is not None:
+            self.dwell_clicker.enabled = (self.active_click_method == "dwell")
+        if self.on_click_method_changed is not None:
+            self.on_click_method_changed(self.active_click_method)
 
     def build_ui(self) -> None:
         theme = self.current_theme
@@ -105,14 +185,17 @@ class MouseBindingsPage(ft.Container):
         method_card = self._build_card(
             title="Click Execution Method",
             icon=ft.Icons.ADS_CLICK,
-            content=ft.Column([
-                ft.Text(
-                    "Choose ONE method. The other will be disabled automatically.",
-                    color=theme["text_secondary"],
-                ),
-                ft.Divider(height=10, color=ft.Colors.TRANSPARENT),
-                self.method_selector,
-            ]),
+            content=ft.Column(
+                [
+                    ft.Text(
+                        "Choose ONE method. The other will be disabled automatically.",
+                        color=theme["text_secondary"],
+                    ),
+                    ft.Divider(height=10, color=ft.Colors.TRANSPARENT),
+                    self._build_method_selector(),
+                ],
+                horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+            ),
         )
 
         dwell_card = self._build_card(
@@ -150,13 +233,6 @@ class MouseBindingsPage(ft.Container):
             horizontal_alignment=ft.CrossAxisAlignment.START,
             scroll=ft.ScrollMode.AUTO,
         )
-
-    def toggle_click_method(self, _e) -> None:
-        self.active_click_method = self.method_selector.value
-        if self.dwell_clicker is not None:
-            self.dwell_clicker.enabled = (self.active_click_method == "dwell")
-        if self.on_click_method_changed is not None:
-            self.on_click_method_changed(self.active_click_method)
 
     def update_active_mode_text(self, mode_name: str) -> None:
         self.mode_display.value = f"Current Action: {mode_name}"
