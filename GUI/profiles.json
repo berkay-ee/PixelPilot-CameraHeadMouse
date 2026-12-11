@@ -1,0 +1,17 @@
+{
+  "last_profile": "Default",
+  "profiles": {
+    "Default": {
+      "theme_key": "light",
+      "sensitivity_x": 1.0,
+      "sensitivity_y": 1.0,
+      "click_method": "dwell",
+      "dwell_time": 1.5,
+      "scroll_threshold": 5.0,
+      "switch_threshold": 5.0,
+      "blink_threshold": 0.18,
+      "blink_eye_mode": "both",
+      "mar_threshold": 0.35
+    }
+  }
+}

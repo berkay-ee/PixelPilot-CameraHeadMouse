@@ -1,5 +1,4 @@
 import os
-import sys
 import flet as ft
 import tkinter as tk
 from tkinter import filedialog
@@ -15,24 +14,24 @@ def make_border(width: int = 1, color: str = "#CCCCCC"):
 
 
 class AppsPage(ft.Column):
-    """Hands-free application launcher page with custom .exe and folder shortcuts."""
+    """Hands-free application launcher page with built-in icons and custom shortcuts."""
 
     DEFAULT_APPS = (
-        ("Notebook", "notepad.exe", "Notebook", "notepad.png"),
-        ("Calculator", "calc.exe", "Calculator", "calculator.png"),
-        ("Screen Keyboard", "osk.exe", "Screen Keyboard", "keyboard.png"),
-        ("Calendar", "outlookcal:", "Calendar", "calendar.png"),
-        ("Paint", "mspaint.exe", "Paint", "paint.png"),
-        ("Files", "explorer.exe", "File Explorer", "explorer.png"),
-        ("Task Manager", "taskmgr.exe", "Task Manager", "taskmgr.png"),
+        ("Notebook", "notepad.exe", "Notebook", ft.Icons.EDIT_NOTE),
+        ("Calculator", "calc.exe", "Calculator", ft.Icons.CALCULATE),
+        ("Screen Keyboard", "osk.exe", "Screen Keyboard", ft.Icons.KEYBOARD),
+        ("Calendar", "outlookcal:", "Calendar", ft.Icons.CALENDAR_MONTH),
+        ("Paint", "mspaint.exe", "Paint", ft.Icons.BRUSH),
+        ("Files", "explorer.exe", "File Explorer", ft.Icons.FOLDER_OPEN),
+        ("Task Manager", "taskmgr.exe", "Task Manager", ft.Icons.MONITOR_HEART),
     )
 
     CATALOG_ITEMS = (
-        "Google Chrome",
-        "Steam",
-        "Spotify",
-        "Klasör (Folder)",
-        "Özel (Custom)",
+        ("Google Chrome", ft.Icons.PUBLIC),
+        ("Steam", ft.Icons.SPORTS_ESPORTS),
+        ("Spotify", ft.Icons.MUSIC_NOTE),
+        ("Klasör (Folder)", ft.Icons.FOLDER),
+        ("Özel (Custom)", ft.Icons.APPS),
     )
 
     def __init__(self, page=None, current_theme=None):
@@ -49,17 +48,10 @@ class AppsPage(ft.Column):
             "border": "#E2E8F0",
         }
 
-        # Resolve project root (two levels above src/gui/apps.py)
-        if getattr(sys, "frozen", False):
-            self.base_dir = os.path.dirname(sys.executable)
-        else:
-            self.base_dir = os.path.abspath(
-                os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
-            )
-
         self.custom_apps: list[dict] = []
         self.current_view: str = "main"
         self.selected_app_name: str = ""
+        self.selected_app_icon = ft.Icons.APPS
 
         self.status_text = ft.Text("", size=16)
         self.path_input = ft.TextField(label="Dosya Yolu (Path)", width=400)
@@ -74,9 +66,6 @@ class AppsPage(ft.Column):
             self.update()
         except Exception:
             pass
-
-    def _get_asset_path(self, filename: str) -> str:
-        return os.path.join(self.base_dir, "assetts", filename)
 
     def _open_app(self, app_command: str, app_name: str) -> None:
         try:
@@ -95,8 +84,9 @@ class AppsPage(ft.Column):
         self.path_form.visible = (view_name == "form")
         self.update()
 
-    def _open_path_form(self, app_name: str) -> None:
+    def _open_path_form(self, app_name: str, app_icon=ft.Icons.APPS) -> None:
         self.selected_app_name = app_name
+        self.selected_app_icon = app_icon
         self.form_title.value = f"{app_name} Yolu Ekle (Add Path)"
         self.path_input.value = ""
         self._set_view("form")
@@ -125,24 +115,29 @@ class AppsPage(ft.Column):
             self.update()
 
     def _save_new_app(self, _e) -> None:
-        path = self.path_input.value
+        path = self.path_input.value.strip()
         name = self.selected_app_name
         if path:
-            self.custom_apps.append({"label": name, "command": path, "name": name})
-            new_btn = self._create_square_button(label_text=name, command=path, app_name=name)
+            icon = ft.Icons.FOLDER if os.path.isdir(path) else self.selected_app_icon
+            self.custom_apps.append({"label": name, "command": path, "name": name, "icon": icon})
+            new_btn = self._create_square_button(label_text=name, command=path, app_name=name, icon=icon)
             self.main_grid.controls.insert(-1, new_btn)
             self._set_view("main")
 
-    def _create_square_button(self, label_text: str, command: str, app_name: str, image_path: str | None = None):
+    def _create_square_button(
+        self,
+        label_text: str,
+        command: str,
+        app_name: str,
+        icon=ft.Icons.APPS,
+    ):
         theme = self.current_theme
-        visual = (
-            ft.Image(src=image_path, width=60, height=60, fit="contain")
-            if image_path
-            else ft.Text(label_text[:3].upper(), size=30, weight="bold", color=theme["primary"])
-        )
         return ft.Container(
             content=ft.Column(
-                [visual, ft.Text(label_text, size=14, text_align="center", weight="bold", color=theme["text"])],
+                [
+                    ft.Icon(icon, size=48, color=theme["primary"]),
+                    ft.Text(label_text, size=14, text_align="center", weight="bold", color=theme["text"]),
+                ],
                 alignment="center",
                 horizontal_alignment="center",
                 spacing=10,
@@ -156,12 +151,12 @@ class AppsPage(ft.Column):
             on_click=lambda _e, cmd=command, nm=app_name: self._open_app(cmd, nm),
         )
 
-    def _create_catalog_button(self, app_name: str):
+    def _create_catalog_button(self, app_name: str, icon):
         theme = self.current_theme
         return ft.Container(
             content=ft.Column(
                 [
-                    ft.Text(app_name[:2].upper(), size=45, color=theme["bg"], weight="bold"),
+                    ft.Icon(icon, size=48, color=theme["bg"]),
                     ft.Text(app_name, size=14, text_align="center", weight="bold", color=theme["bg"]),
                 ],
                 alignment="center",
@@ -173,13 +168,15 @@ class AppsPage(ft.Column):
             bgcolor=theme["primary"],
             border_radius=15,
             ink=True,
-            on_click=lambda _e, nm=app_name: self._open_path_form(nm),
+            on_click=lambda _e, nm=app_name, ic=icon: self._open_path_form(nm, ic),
         )
 
-    def _create_action_button(self, text: str, bg_color: str, text_color: str, action, width: int = 120):
+    def _create_action_button(self, text: str, bg_color: str, text_color: str, action, width: int = 120, icon=None):
         theme = self.current_theme
+        row_controls = [ft.Icon(icon, size=18, color=text_color)] if icon else []
+        row_controls.append(ft.Text(text, color=text_color, weight="bold"))
         return ft.Container(
-            content=ft.Row([ft.Text(text, color=text_color, weight="bold")], alignment="center"),
+            content=ft.Row(row_controls, alignment="center", spacing=6),
             bgcolor=bg_color,
             width=width,
             height=50,
@@ -198,18 +195,23 @@ class AppsPage(ft.Column):
 
         # View 1: Main Grid
         apps_controls = [
-            self._create_square_button(label, cmd, name, self._get_asset_path(img))
-            for label, cmd, name, img in self.DEFAULT_APPS
+            self._create_square_button(label, cmd, name, icon)
+            for label, cmd, name, icon in self.DEFAULT_APPS
         ]
         for custom in self.custom_apps:
             apps_controls.append(
-                self._create_square_button(custom["label"], custom["command"], custom["name"])
+                self._create_square_button(
+                    custom["label"],
+                    custom["command"],
+                    custom["name"],
+                    icon=custom.get("icon", ft.Icons.LAUNCH),
+                )
             )
 
         add_btn = ft.Container(
             content=ft.Column(
                 [
-                    ft.Text("+", size=60, color=theme["text"], weight="bold"),
+                    ft.Icon(ft.Icons.ADD_CIRCLE_OUTLINE, size=48, color=theme["primary"]),
                     ft.Text("Yeni Ekle", size=14, text_align="center", weight="bold", color=theme["text"]),
                 ],
                 alignment="center",
@@ -238,7 +240,7 @@ class AppsPage(ft.Column):
         back_btn = ft.Container(
             content=ft.Column(
                 [
-                    ft.Text("<", size=60, color=theme["text"], weight="bold"),
+                    ft.Icon(ft.Icons.ARROW_BACK, size=48, color=theme["text"]),
                     ft.Text("Geri (Back)", size=14, text_align="center", weight="bold", color=theme["text"]),
                 ],
                 alignment="center",
@@ -254,7 +256,7 @@ class AppsPage(ft.Column):
             border=make_border(1, theme["border"]),
         )
         self.catalog_grid = ft.Row(
-            controls=[back_btn, *(self._create_catalog_button(name) for name in self.CATALOG_ITEMS)],
+            controls=[back_btn, *(self._create_catalog_button(name, icon) for name, icon in self.CATALOG_ITEMS)],
             wrap=True,
             spacing=20,
             run_spacing=20,
@@ -271,8 +273,12 @@ class AppsPage(ft.Column):
         self.path_input.color = theme["text"]
         self.path_input.border_color = theme["border"]
 
-        browse_exe_btn = self._create_action_button(".exe Seç", theme["surface"], theme["text"], self._browse_for_exe, 100)
-        browse_folder_btn = self._create_action_button("Klasör Seç", theme["primary"], theme["bg"], self._browse_for_folder, 100)
+        browse_exe_btn = self._create_action_button(
+            ".exe Seç", theme["surface"], theme["text"], self._browse_for_exe, 115, ft.Icons.UPLOAD_FILE
+        )
+        browse_folder_btn = self._create_action_button(
+            "Klasör Seç", theme["primary"], theme["bg"], self._browse_for_folder, 120, ft.Icons.FOLDER_OPEN
+        )
 
         self.path_form = ft.Container(
             visible=(self.current_view == "form"),
@@ -286,8 +292,12 @@ class AppsPage(ft.Column):
                 ft.Row([self.path_input, browse_exe_btn, browse_folder_btn], wrap=True),
                 ft.Container(height=20),
                 ft.Row([
-                    self._create_action_button("İptal (Cancel)", theme["surface"], theme["text"], lambda _e: self._set_view("main"), 150),
-                    self._create_action_button("Kaydet (Save)", theme["primary"], theme["bg"], self._save_new_app, 150),
+                    self._create_action_button(
+                        "İptal (Cancel)", theme["surface"], theme["text"], lambda _e: self._set_view("main"), 155, ft.Icons.CLOSE
+                    ),
+                    self._create_action_button(
+                        "Kaydet (Save)", theme["primary"], theme["bg"], self._save_new_app, 155, ft.Icons.CHECK
+                    ),
                 ]),
             ]),
         )

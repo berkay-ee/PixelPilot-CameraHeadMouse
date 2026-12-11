@@ -1,9 +1,9 @@
-from typing import Optional
+from typing import Callable, Optional
 import flet as ft
 
 
 class DesktopPage(ft.Container):
-    """Camera-based head-tracking profile overview and active settings dashboard."""
+    """Camera-based head-tracking overview and active settings dashboard."""
 
     def __init__(
         self,
@@ -11,6 +11,7 @@ class DesktopPage(ft.Container):
         dwell_clicker,
         camera_page=None,
         current_theme: Optional[dict] = None,
+        on_enter_mini_hud: Optional[Callable[[], None]] = None,
     ):
         super().__init__()
         self.expand = True
@@ -20,6 +21,7 @@ class DesktopPage(ft.Container):
         self.mouse_controller = mouse_controller
         self.dwell_clicker = dwell_clicker
         self.camera_page = camera_page
+        self.on_enter_mini_hud = on_enter_mini_hud
 
         self.current_theme = current_theme or {
             "bg": "#F8FAFC",
@@ -47,8 +49,31 @@ class DesktopPage(ft.Container):
             pass
 
     def on_enter(self) -> None:
-        """Called when navigating to DesktopPage to refresh live profile values."""
+        """Called when navigating to DesktopPage to refresh live values."""
         self.update_dashboard()
+
+    def _handle_enter_mini_hud(self, _e=None) -> None:
+        if self.on_enter_mini_hud is not None:
+            self.on_enter_mini_hud()
+            return
+
+        if self.camera_page is None:
+            return
+
+        # Start the camera automatically if tracking is not active yet
+        if not getattr(self.camera_page, "is_running", False):
+            self.camera_page.start_camera()
+            self.update_dashboard()
+
+        if getattr(self.camera_page, "is_running", False):
+            self.camera_page.toggle_hud_mode(None)
+        elif self.page is not None:
+            self.page.snack_bar = ft.SnackBar(
+                content=ft.Text("Camera could not be started. Check your camera connection."),
+                bgcolor=ft.Colors.RED_700,
+            )
+            self.page.snack_bar.open = True
+            self.page.update()
 
     def _make_border(self, color: str, width: int = 1) -> ft.Border:
         side = ft.BorderSide(width, color)
@@ -90,7 +115,7 @@ class DesktopPage(ft.Container):
 
         header = ft.Column(
             [
-                ft.Text("Desktop Profile", size=28, weight=ft.FontWeight.BOLD, color=theme["text"]),
+                ft.Text("Desktop Overview", size=28, weight=ft.FontWeight.BOLD, color=theme["text"]),
                 ft.Text(
                     "Camera-based hands-free head tracking overview",
                     size=14,
@@ -110,6 +135,7 @@ class DesktopPage(ft.Container):
                             self.val_camera_status,
                         ],
                         spacing=2,
+                        expand=True,
                     ),
                 ],
                 spacing=15,
@@ -118,7 +144,50 @@ class DesktopPage(ft.Container):
             bgcolor=theme["surface"],
             border_radius=12,
             border=card_border,
-            width=420,
+            expand=True,
+        )
+
+        mini_hud_card = ft.Container(
+            content=ft.Row(
+                [
+                    ft.Icon(ft.Icons.PICTURE_IN_PICTURE_ALT, color=theme["primary"], size=32),
+                    ft.Column(
+                        [
+                            ft.Text("Mini HUD Mode", weight=ft.FontWeight.BOLD, size=15, color=theme["text"]),
+                            ft.Text(
+                                "Open compact floating HUD with live camera",
+                                size=13,
+                                color=theme["text_secondary"],
+                            ),
+                        ],
+                        spacing=2,
+                        expand=True,
+                    ),
+                    ft.FilledButton(
+                        "Mini HUD",
+                        icon=ft.Icons.OPEN_IN_NEW,
+                        on_click=self._handle_enter_mini_hud,
+                        style=ft.ButtonStyle(
+                            bgcolor=theme["primary"],
+                            color="#FFFFFF",
+                            padding=ft.Padding.symmetric(horizontal=16, vertical=14),
+                            shape=ft.RoundedRectangleBorder(radius=8),
+                        ),
+                    ),
+                ],
+                spacing=15,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            ),
+            padding=18,
+            bgcolor=theme["surface"],
+            border_radius=12,
+            border=card_border,
+            expand=True,
+        )
+
+        top_cards_row = ft.Row(
+            [camera_status_card, mini_hud_card],
+            spacing=20,
         )
 
         summary_row = ft.Row(
@@ -135,7 +204,7 @@ class DesktopPage(ft.Container):
             content=ft.Row([
                 ft.Icon(ft.Icons.INFO_OUTLINE, color=theme["primary"]),
                 ft.Text(
-                    "Start head tracking from the 'Camera' tab. Use 'Cursor Control' or 'Mouse Bindings' to adjust sensitivity and click settings.",
+                    "Click 'Mini HUD' to start tracking and switch to the compact camera HUD, or open the 'Camera' tab for full preview controls.",
                     color=theme["text_secondary"],
                     size=13,
                 ),
@@ -150,9 +219,9 @@ class DesktopPage(ft.Container):
             [
                 header,
                 ft.Divider(height=20, color=ft.Colors.TRANSPARENT),
-                camera_status_card,
+                top_cards_row,
                 ft.Divider(height=20, color=ft.Colors.TRANSPARENT),
-                ft.Text("Active Profile Summary", size=18, weight=ft.FontWeight.BOLD, color=theme["text"]),
+                ft.Text("Active Settings Summary", size=18, weight=ft.FontWeight.BOLD, color=theme["text"]),
                 summary_row,
                 ft.Divider(height=15, color=ft.Colors.TRANSPARENT),
                 info_box,
@@ -171,7 +240,7 @@ class DesktopPage(ft.Container):
             self.val_camera_status.value = "Camera Tracking Active"
             self.val_camera_status.color = ft.Colors.GREEN_700
         else:
-            self.val_camera_status.value = "Camera Inactive (Open 'Camera' tab to start)"
+            self.val_camera_status.value = "Camera Inactive (Click 'Mini HUD' or open 'Camera' tab)"
             self.val_camera_status.color = ft.Colors.RED_700
 
         if self.mouse_controller is not None:

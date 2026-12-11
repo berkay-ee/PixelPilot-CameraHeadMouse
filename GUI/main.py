@@ -90,13 +90,15 @@ class PixelPilotApp:
         self.page = page
         self.mouse_controller = mouse_controller
         self.profiler = profiler
+        self.is_mini_hud = False
+
         self.current_theme = COLOR_TEMPLATES["light"]
         self._configure_window()
 
         # 1. Core services
         self.dwell_clicker = DwellClicker()
 
-       # 2. Views (Dependency Injection)
+        # 2. Views (Dependency Injection)
         self.mouse_bindings_page = MouseBindingsPage(
             dwell_clicker=self.dwell_clicker,
             on_click_method_changed=self._on_click_method_changed,
@@ -147,7 +149,12 @@ class PixelPilotApp:
             current_theme=self.current_theme,
             padding=30,
         )
-        self.page.add(ft.Row([self.sidebar, self.content_area], expand=True, spacing=0))
+        self.main_layout = ft.Row([self.sidebar, self.content_area], expand=True, spacing=0)
+        self.page.add(self.main_layout)
+
+        # Mini HUD status labels
+        self.hud_mode_text = ft.Text("Left Click", size=14, weight=ft.FontWeight.BOLD)
+        self.hud_method_text = ft.Text("Trigger: Dwell", size=12)
 
         if self.profiler is not None:
             self.profiler.start_async()
@@ -155,13 +162,64 @@ class PixelPilotApp:
     def _configure_window(self) -> None:
         self.page.title = "PixelPilot - Camera-Based Head Mouse"
         self.page.padding = 0
-        self.page.window_width = 1100
-        self.page.window_height = 700
+        self.page.window.width = 1100
+        self.page.window.height = 700
         self.page.theme_mode = self.current_theme["theme_mode"]
         self.page.bgcolor = self.current_theme["bg"]
 
     def _on_click_method_changed(self, method: str) -> None:
         self.camera_page.executor.active_click_method = method
+
+    def enter_mini_hud(self) -> None:
+        self.is_mini_hud = True
+        theme = self.current_theme
+
+        self.hud_mode_text.value = self.camera_page.executor.get_current_mode_name()
+        self.hud_mode_text.color = theme["text"]
+        self.hud_method_text.value = f"Trigger: {self.mouse_bindings_page.active_click_method}"
+        self.hud_method_text.color = theme["text_secondary"]
+
+        mini_hud_view = ft.Container(
+            content=ft.Row(
+                [
+                    ft.Icon(ft.Icons.NAVIGATION, color=theme["primary"], size=24),
+                    ft.Column([self.hud_mode_text, self.hud_method_text], spacing=2, expand=True),
+                    ft.FilledButton(
+                        "Expand",
+                        icon=ft.Icons.FULLSCREEN,
+                        on_click=lambda _e: self.exit_mini_hud(),
+                        style=ft.ButtonStyle(
+                            bgcolor=theme["primary"],
+                            color="#FFFFFF",
+                            padding=ft.Padding.symmetric(horizontal=14, vertical=12),
+                            shape=ft.RoundedRectangleBorder(radius=8),
+                        ),
+                    ),
+                ],
+                spacing=12,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            ),
+            padding=14,
+            bgcolor=theme["surface"],
+            expand=True,
+        )
+
+        self.page.window.width = 400
+        self.page.window.height = 120
+        self.page.window.always_on_top = True
+        self.page.controls.clear()
+        self.page.add(mini_hud_view)
+        self.page.update()
+
+    def exit_mini_hud(self) -> None:
+        self.is_mini_hud = False
+        self.page.window.always_on_top = False
+        self.page.window.width = 1100
+        self.page.window.height = 700
+        self.page.controls.clear()
+        self.page.add(self.main_layout)
+        self.desktop_page.update_dashboard()
+        self.page.update()
 
     def apply_theme(self, theme_dict: dict) -> None:
         self.current_theme = theme_dict

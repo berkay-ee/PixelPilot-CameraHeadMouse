@@ -40,6 +40,8 @@ class InteractionModeController:
             return
 
         if gesture == "mouth_open":
+            if self.current_mode == "App Switcher":
+                pyautogui.press("enter")
             self._mode_index = (self._mode_index + 1) % len(self.CYCLE_MODES)
             self._apply_mode_state()
             return
