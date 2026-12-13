@@ -212,7 +212,7 @@ class AppsPage(ft.Column):
             content=ft.Column(
                 [
                     ft.Icon(ft.Icons.ADD_CIRCLE_OUTLINE, size=48, color=theme["primary"]),
-                    ft.Text("Yeni Ekle", size=14, text_align="center", weight="bold", color=theme["text"]),
+                    ft.Text("Add New", size=14, text_align="center", weight="bold", color=theme["text"]),
                 ],
                 alignment="center",
                 horizontal_alignment="center",

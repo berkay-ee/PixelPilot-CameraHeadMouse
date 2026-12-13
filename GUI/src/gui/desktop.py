@@ -15,13 +15,13 @@ class DesktopPage(ft.Container):
     ):
         super().__init__()
         self.expand = True
-        self.padding = 30
+        self.padding = 10
         self.bgcolor = ft.Colors.TRANSPARENT
 
         self.mouse_controller = mouse_controller
         self.dwell_clicker = dwell_clicker
-        self.camera_page = camera_page
         self.on_enter_mini_hud = on_enter_mini_hud
+        self._camera_page = None
 
         self.current_theme = current_theme or {
             "bg": "#F8FAFC",
@@ -32,13 +32,36 @@ class DesktopPage(ft.Container):
             "border": "#E2E8F0",
         }
 
+        initial_action = getattr(camera_page, "active_radial_action_label", "Left Click")
+
         self.val_camera_status = ft.Text("Camera Inactive", size=14, weight=ft.FontWeight.BOLD)
         self.val_hor_speed = ft.Text("-", size=13)
         self.val_ver_speed = ft.Text("-", size=13)
         self.val_dwell_status = ft.Text("-", size=13)
         self.val_dwell_time = ft.Text("-", size=13)
+        self.radial_action_text = ft.Text(
+            f"Current Action: {initial_action}",
+            size=20,
+            weight=ft.FontWeight.BOLD,
+            color=self.current_theme["primary"],
+        )
 
+        # Assign via property setter so camera_page.desktop_page links automatically
+        self.camera_page = camera_page
         self.build_ui()
+
+    @property
+    def camera_page(self):
+        return self._camera_page
+
+    @camera_page.setter
+    def camera_page(self, cam_page) -> None:
+        self._camera_page = cam_page
+        if cam_page is not None:
+            cam_page.desktop_page = self
+            if hasattr(self, "radial_action_text") and not getattr(cam_page, "_mouth_menu_open", False):
+                active_label = getattr(cam_page, "active_radial_action_label", "Left Click")
+                self.update_radial_action(active_label)
 
     def apply_theme(self, new_theme: dict) -> None:
         self.current_theme = new_theme
@@ -52,6 +75,15 @@ class DesktopPage(ft.Container):
         """Called when navigating to DesktopPage to refresh live values."""
         self.update_dashboard()
 
+    def update_radial_action(self, action_name: str) -> None:
+        """Updates 'Current Action: ...' live on the Desktop dashboard from the radial menu."""
+        self.radial_action_text.value = f"Current Action: {action_name}"
+        try:
+            if self.radial_action_text.page is not None:
+                self.radial_action_text.update()
+        except Exception:
+            pass
+
     def _handle_enter_mini_hud(self, _e=None) -> None:
         if self.on_enter_mini_hud is not None:
             self.on_enter_mini_hud()
@@ -60,7 +92,6 @@ class DesktopPage(ft.Container):
         if self.camera_page is None:
             return
 
-        # Start the camera automatically if tracking is not active yet
         if not getattr(self.camera_page, "is_running", False):
             self.camera_page.start_camera()
             self.update_dashboard()
@@ -82,26 +113,31 @@ class DesktopPage(ft.Container):
     def _build_summary_card(self, icon, title: str, value_control: ft.Control) -> ft.Container:
         theme = self.current_theme
         return ft.Container(
-            content=ft.Row([
-                ft.Container(
-                    content=ft.Icon(icon, color=theme["primary"], size=24),
-                    padding=10,
-                    bgcolor=theme["bg"],
-                    border_radius=8,
-                ),
-                ft.Column(
-                    [
-                        ft.Text(title, weight=ft.FontWeight.BOLD, size=14, color=theme["text"]),
-                        value_control,
-                    ],
-                    spacing=2,
-                ),
-            ]),
+            col={"xs": 12, "sm": 6, "lg": 3},
+            content=ft.Row(
+                [
+                    ft.Container(
+                        content=ft.Icon(icon, color=theme["primary"], size=24),
+                        padding=10,
+                        bgcolor=theme["bg"],
+                        border_radius=8,
+                    ),
+                    ft.Column(
+                        [
+                            ft.Text(title, weight=ft.FontWeight.BOLD, size=14, color=theme["text"]),
+                            value_control,
+                        ],
+                        spacing=2,
+                        expand=True,
+                    ),
+                ],
+                spacing=12,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            ),
             padding=15,
             bgcolor=theme["surface"],
             border_radius=12,
             border=self._make_border(theme["border"]),
-            expand=True,
         )
 
     def build_ui(self) -> None:
@@ -112,6 +148,7 @@ class DesktopPage(ft.Container):
         self.val_hor_speed.color = theme["text_secondary"]
         self.val_ver_speed.color = theme["text_secondary"]
         self.val_dwell_time.color = theme["text_secondary"]
+        self.radial_action_text.color = theme["primary"]
 
         header = ft.Column(
             [
@@ -126,6 +163,7 @@ class DesktopPage(ft.Container):
         )
 
         camera_status_card = ft.Container(
+            col={"xs": 12, "lg": 6},
             content=ft.Row(
                 [
                     ft.Icon(ft.Icons.VIDEOCAM, color=theme["primary"], size=32),
@@ -139,15 +177,16 @@ class DesktopPage(ft.Container):
                     ),
                 ],
                 spacing=15,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
             ),
             padding=18,
             bgcolor=theme["surface"],
             border_radius=12,
             border=card_border,
-            expand=True,
         )
 
         mini_hud_card = ft.Container(
+            col={"xs": 12, "lg": 6},
             content=ft.Row(
                 [
                     ft.Icon(ft.Icons.PICTURE_IN_PICTURE_ALT, color=theme["primary"], size=32),
@@ -182,33 +221,70 @@ class DesktopPage(ft.Container):
             bgcolor=theme["surface"],
             border_radius=12,
             border=card_border,
-            expand=True,
         )
 
-        top_cards_row = ft.Row(
+        top_cards_row = ft.ResponsiveRow(
             [camera_status_card, mini_hud_card],
-            spacing=20,
+            spacing=16,
+            run_spacing=16,
         )
 
-        summary_row = ft.Row(
+        summary_row = ft.ResponsiveRow(
             [
                 self._build_summary_card(ft.Icons.SPEED, "Hor. Sensitivity", self.val_hor_speed),
                 self._build_summary_card(ft.Icons.SWAP_VERT, "Ver. Sensitivity", self.val_ver_speed),
                 self._build_summary_card(ft.Icons.MOUSE, "Auto Click", self.val_dwell_status),
                 self._build_summary_card(ft.Icons.TIMER, "Dwell Time", self.val_dwell_time),
             ],
-            spacing=20,
+            spacing=16,
+            run_spacing=16,
+        )
+
+        radial_action_card = ft.Container(
+            padding=24,
+            bgcolor=theme["surface"],
+            border_radius=12,
+            border=card_border,
+            shadow=ft.BoxShadow(blur_radius=10, color=ft.Colors.BLACK_12),
+            content=ft.Column(
+                [
+                    ft.Row(
+                        [
+                            ft.Icon(ft.Icons.SYNC, color=theme["primary"], size=24),
+                            ft.Text(
+                                "Radial Action Menu (Open Mouth)",
+                                size=18,
+                                weight=ft.FontWeight.BOLD,
+                                color=theme["text"],
+                            ),
+                        ],
+                        spacing=10,
+                    ),
+                    ft.Text(
+                        "Opening your mouth opens the radial menu around the cursor; tilt your head to select Left Click, Right Click, Double Click, or Scroll Mode.",
+                        size=14,
+                        color=theme["text_secondary"],
+                    ),
+                    self.radial_action_text,
+                ],
+                spacing=12,
+            ),
         )
 
         info_box = ft.Container(
-            content=ft.Row([
-                ft.Icon(ft.Icons.INFO_OUTLINE, color=theme["primary"]),
-                ft.Text(
-                    "Click 'Mini HUD' to start tracking and switch to the compact camera HUD, or open the 'Camera' tab for full preview controls.",
-                    color=theme["text_secondary"],
-                    size=13,
-                ),
-            ]),
+            content=ft.Row(
+                [
+                    ft.Icon(ft.Icons.INFO_OUTLINE, color=theme["primary"]),
+                    ft.Text(
+                        "Click 'Mini HUD' to start tracking and switch to the compact camera HUD, or open the 'Camera' tab for full preview controls.",
+                        color=theme["text_secondary"],
+                        size=13,
+                        expand=True,
+                    ),
+                ],
+                spacing=12,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            ),
             padding=15,
             bgcolor=theme["surface"],
             border_radius=10,
@@ -218,12 +294,14 @@ class DesktopPage(ft.Container):
         self.content = ft.Column(
             [
                 header,
-                ft.Divider(height=20, color=ft.Colors.TRANSPARENT),
+                ft.Divider(height=16, color=ft.Colors.TRANSPARENT),
                 top_cards_row,
-                ft.Divider(height=20, color=ft.Colors.TRANSPARENT),
+                ft.Divider(height=16, color=ft.Colors.TRANSPARENT),
                 ft.Text("Active Settings Summary", size=18, weight=ft.FontWeight.BOLD, color=theme["text"]),
                 summary_row,
-                ft.Divider(height=15, color=ft.Colors.TRANSPARENT),
+                ft.Divider(height=16, color=ft.Colors.TRANSPARENT),
+                radial_action_card,
+                ft.Divider(height=12, color=ft.Colors.TRANSPARENT),
                 info_box,
             ],
             horizontal_alignment=ft.CrossAxisAlignment.START,
@@ -242,6 +320,12 @@ class DesktopPage(ft.Container):
         else:
             self.val_camera_status.value = "Camera Inactive (Click 'Mini HUD' or open 'Camera' tab)"
             self.val_camera_status.color = ft.Colors.RED_700
+
+        if self.camera_page is not None:
+            self.camera_page.desktop_page = self
+            if not getattr(self.camera_page, "_mouth_menu_open", False):
+                active_label = getattr(self.camera_page, "active_radial_action_label", "Left Click")
+                self.radial_action_text.value = f"Current Action: {active_label}"
 
         if self.mouse_controller is not None:
             level_x = int(self.mouse_controller.sensitivity_x / 10.0)

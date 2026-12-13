@@ -49,7 +49,6 @@ class MouseBindingsPage(ft.Container):
         if self.dwell_clicker is not None:
             self.dwell_clicker.enabled = True
 
-        self.mode_display = ft.Text("Current Action: Left Click", size=22, weight=ft.FontWeight.BOLD)
         self.dwell_time_label = ft.Text("", size=14, weight=ft.FontWeight.BOLD)
         self._method_rows: dict[str, tuple[ft.Container, ft.Text]] = {}
 
@@ -163,24 +162,10 @@ class MouseBindingsPage(ft.Container):
 
     def build_ui(self) -> None:
         theme = self.current_theme
-        self.mode_display.color = theme["primary"]
         self.dwell_time_label.color = theme["text"]
 
         dwell_s = self.dwell_clicker.dwell_time if self.dwell_clicker is not None else 1.50
         self.dwell_time_label.value = f"Dwell Time: Current Value ({dwell_s:.2f} Seconds)"
-
-        mode_card = self._build_card(
-            title="Action Cycler (Open Mouth)",
-            icon=ft.Icons.SYNC,
-            content=ft.Column([
-                ft.Text(
-                    "Opening your mouth cycles through Left Click, Right Click, Double Click, Scroll Mode, and App Switcher.",
-                    color=theme["text_secondary"],
-                ),
-                ft.Divider(height=5, color=ft.Colors.TRANSPARENT),
-                self.mode_display,
-            ]),
-        )
 
         method_card = self._build_card(
             title="Click Execution Method",
@@ -224,8 +209,6 @@ class MouseBindingsPage(ft.Container):
             [
                 ft.Text("Mouse & Gesture Settings", size=28, weight=ft.FontWeight.BOLD, color=theme["text"]),
                 ft.Divider(height=10, color=ft.Colors.TRANSPARENT),
-                mode_card,
-                ft.Divider(height=10, color=ft.Colors.TRANSPARENT),
                 method_card,
                 ft.Divider(height=10, color=ft.Colors.TRANSPARENT),
                 dwell_card,
@@ -235,11 +218,8 @@ class MouseBindingsPage(ft.Container):
         )
 
     def update_active_mode_text(self, mode_name: str) -> None:
-        self.mode_display.value = f"Current Action: {mode_name}"
-        try:
-            self.mode_display.update()
-        except Exception:
-            pass
+        """No-op compatibility hook for callers still notifying MouseBindingsPage."""
+        pass
 
     def get_current_level(self) -> int:
         if self.dwell_clicker is None:

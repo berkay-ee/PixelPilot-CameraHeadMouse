@@ -1,6 +1,8 @@
 import asyncio
 import base64
+import math
 import subprocess
+import threading
 import time
 from typing import Optional
 
@@ -8,6 +10,7 @@ import cv2
 import flet as ft
 
 from src.gui.widget import MiniHUD
+from src.gui.radial_menu import CrysisRadialMenu, get_cursor_pos, execute_windows_mouse_action, set_cursor_pos
 from src.core.gesture_control import FacialGestureEngine
 from src.core.mode_control import InteractionModeController
 
@@ -59,7 +62,14 @@ class CameraDeviceManager:
 
 
 class CameraPage(ft.Container):
-    """Camera-only live preview, device control, calibration, and MiniHUD view."""
+    """Camera-only live preview, device control, calibration, MiniHUD, and Crysis-style radial menu."""
+
+    ACTION_LABELS = {
+        "left_click": "Left Click",
+        "double_click": "Double Click",
+        "right_click": "Right Click",
+        "scroll_toggle": "Scroll Mode",
+    }
 
     def __init__(
         self,
@@ -72,6 +82,7 @@ class CameraPage(ft.Container):
         self.main_page = main_page
         self.mouse_bindings_page = mouse_bindings_page
         self.gesture_determine_page = None
+        self.desktop_page = None
         self.expand = True
         self.padding = 30
         self.bgcolor = ft.Colors.TRANSPARENT
@@ -86,13 +97,25 @@ class CameraPage(ft.Container):
         }
 
         # Core dependencies (supports Dependency Injection from main.py)
-        self.mouse_controller = mouse_controller
+        self._mouse_controller = mouse_controller
         self.gesture_engine = FacialGestureEngine()
         dwell_clicker = getattr(mouse_bindings_page, "dwell_clicker", None)
         self.executor = InteractionModeController(
-            mouse_controller=self.mouse_controller,
+            mouse_controller=self._mouse_controller,
             dwell_clicker=dwell_clicker,
             on_mode_changed=self._on_mode_changed,
+        )
+
+        # Radial menu & cursor-lock state
+        self._mouth_menu_open: bool = False
+        self._mouth_open_frames: int = 0
+        self._mouth_close_frames: int = 0
+        self._locked_cursor_pos: Optional[tuple[int, int]] = None
+        self._saved_sens: Optional[tuple[float, float]] = None
+        self.active_radial_action_label: str = "Left Click"
+        self.radial_menu = CrysisRadialMenu(
+            on_action_selected=self._handle_radial_action,
+            on_selection_changed=self._on_radial_selection_changed,
         )
 
         # Camera & HUD state
@@ -103,8 +126,9 @@ class CameraPage(ft.Container):
         self.normal_width: int = 1000
         self.normal_height: int = 700
         self.current_cam_index: int = 0
+        self.hardware_names: list[str] = []
 
-        # UI controls
+        # UI controls (populated immediately without blocking on DirectShow probes)
         self.cam_image = ft.Image(
             src="", width=640, height=480, fit="cover", border_radius=10, gapless_playback=True
         )
@@ -115,10 +139,9 @@ class CameraPage(ft.Container):
             shadow=ft.BoxShadow(spread_radius=1, blur_radius=15, color=ft.Colors.BLACK_12),
         )
 
-        options, self.hardware_names = CameraDeviceManager.discover_cameras()
         self.camera_dropdown = ft.Dropdown(
             label="Camera Selection",
-            options=options,
+            options=[ft.dropdown.Option(key="0", text="0: Detecting cameras...")],
             value="0",
             width=280,
             on_select=self.change_camera,
@@ -148,6 +171,181 @@ class CameraPage(ft.Container):
         )
 
         self.build_ui()
+        self._discover_cameras_async()
+
+    @property
+    def mouse_controller(self):
+        return self._mouse_controller
+
+    @mouse_controller.setter
+    def mouse_controller(self, controller) -> None:
+        self._mouse_controller = controller
+        if hasattr(self, "executor") and self.executor is not None:
+            self.executor.mouse_controller = controller
+
+    @staticmethod
+    def _calc_mar_from_landmarks(
+        landmarks,
+        frame_shape: tuple[int, ...] = (480, 640),
+        pitch: float = 0.0,
+    ) -> float:
+        """Computes 3D pitch-compensated Mouth Aspect Ratio (MAR) from MediaPipe FaceMesh landmarks."""
+        h, w = frame_shape[0], frame_shape[1]
+        upper_lip, lower_lip = landmarks[13], landmarks[14]
+        left_corner, right_corner = landmarks[61], landmarks[291]
+
+        v_dist = math.hypot(
+            (upper_lip.x - lower_lip.x) * w,
+            (upper_lip.y - lower_lip.y) * h,
+            (upper_lip.z - lower_lip.z) * w,
+        )
+        h_dist = math.hypot(
+            (right_corner.x - left_corner.x) * w,
+            (right_corner.y - left_corner.y) * h,
+            (right_corner.z - left_corner.z) * w,
+        )
+        if h_dist < 1e-6:
+            return 0.0
+
+        mar = v_dist / h_dist
+        if abs(pitch) > 0.0:
+            # Counteract foreshortening whether tilting up (pitch < 0) or down (pitch > 0)
+            tilt_rad = math.radians(min(35.0, abs(pitch)))
+            mar /= max(0.75, math.cos(tilt_rad))
+        return mar
+
+    def _is_scroll_mode_active(self) -> bool:
+        return (
+            "scroll" in self.executor.get_current_mode_name().lower()
+            or bool(getattr(self.mouse_controller, "scroll_mode", False))
+            or bool(getattr(self.mouse_controller, "is_scroll_mode", False))
+        )
+
+    def _lock_cursor_for_menu(self) -> tuple[int, int]:
+        """Freezes OS cursor movement and deactivates click/drag/edit events while the radial menu is open."""
+        cx, cy = get_cursor_pos()
+        self._locked_cursor_pos = (cx, cy)
+
+        if self.executor is not None:
+            self.executor.set_radial_menu_open(True)
+
+        if self.mouse_controller is not None:
+            sx = float(getattr(self.mouse_controller, "sensitivity_x", 90.0))
+            sy = float(getattr(self.mouse_controller, "sensitivity_y", 60.0))
+            if sx > 0.0 or sy > 0.0:
+                self._saved_sens = (sx, sy)
+            self.mouse_controller.sensitivity_x = 0.0
+            self.mouse_controller.sensitivity_y = 0.0
+
+        return cx, cy
+
+    def _unlock_cursor_from_menu(self) -> None:
+        """Restores normal cursor speed and re-enables the selected action after the radial menu closes."""
+        if self.mouse_controller is not None and self._saved_sens is not None:
+            self.mouse_controller.sensitivity_x, self.mouse_controller.sensitivity_y = self._saved_sens
+
+        self._saved_sens = None
+        self._locked_cursor_pos = None
+
+        if self.executor is not None:
+            self.executor.set_radial_menu_open(False)
+
+    def _set_scroll_mode(self, enable: bool) -> None:
+        """Switches between normal Cursor Mode and Head-Tilt Scroll Mode across executor and mouse_controller."""
+        # 1. Sync InteractionModeController (self.executor)
+        if hasattr(self.executor, "set_mode"):
+            try:
+                self.executor.set_mode("Scroll Mode" if enable else "Left Click")
+            except Exception:
+                self.executor.set_mode("scroll" if enable else "cursor")
+        elif hasattr(self.executor, "cycle_mode"):
+            for _ in range(8):
+                cur = self.executor.get_current_mode_name().lower()
+                if ("scroll" in cur) == enable:
+                    break
+                self.executor.cycle_mode()
+
+        # 2. Directly configure HeadMouseController so cursor freezes and pitch scrolls up/down
+        mc = self.mouse_controller
+        if mc is not None:
+            if enable:
+                sx = float(getattr(mc, "sensitivity_x", 90.0))
+                sy = float(getattr(mc, "sensitivity_y", 60.0))
+                if sx > 0.0 or sy > 0.0:
+                    self._saved_sens = (sx, sy)
+                mc.sensitivity_x = 0.0
+                mc.sensitivity_y = 0.0
+                mc.scroll_mode = True
+                mc.is_scroll_mode = True
+                mc.scroll_baseline_pitch = float(getattr(mc, "latest_pitch", 0.0))
+            else:
+                mc.scroll_mode = False
+                mc.is_scroll_mode = False
+                mc.scroll_baseline_pitch = None
+                if self._saved_sens is not None:
+                    mc.sensitivity_x, mc.sensitivity_y = self._saved_sens
+                    self._saved_sens = None
+                elif float(getattr(mc, "sensitivity_x", 0.0)) == 0.0:
+                    mc.sensitivity_x = 90.0
+                    mc.sensitivity_y = 60.0
+
+        # 3. Disable dwell clicks while scrolling; restore configured method when exiting scroll mode
+        dc = getattr(self.mouse_bindings_page, "dwell_clicker", None)
+        if dc is not None:
+            if enable:
+                dc.enabled = False
+            else:
+                active_method = getattr(self.mouse_bindings_page, "active_click_method", "dwell")
+                dc.enabled = (active_method == "dwell")
+
+    def _sync_desktop_action_label(self, label: str) -> None:
+        if self.desktop_page is not None and hasattr(self.desktop_page, "update_radial_action"):
+            self.desktop_page.update_radial_action(label)
+
+    def _on_radial_selection_changed(self, selected_label: Optional[str]) -> None:
+        """Updates the Desktop Current Action card live while tilting across the radial menu."""
+        display_text = (
+            f"{selected_label} (Selecting...)"
+            if selected_label
+            else self.active_radial_action_label
+        )
+        self._sync_desktop_action_label(display_text)
+
+    def _handle_radial_action(self, action: str, x: int, y: int) -> None:
+        """Executes the chosen radial HUD action when the user closes their mouth."""
+        currently_scrolling = self._is_scroll_mode_active()
+
+        if action == "scroll_toggle":
+            enable_scroll = not currently_scrolling
+            set_cursor_pos(x, y)
+            self._set_scroll_mode(enable_scroll)
+            label = "Scroll Mode" if enable_scroll else "Cursor Mode"
+        else:
+            if currently_scrolling:
+                self._set_scroll_mode(False)
+            execute_windows_mouse_action(action, x, y)
+            label = self.ACTION_LABELS.get(action, "Left Click")
+
+        self.active_radial_action_label = label
+        self._sync_desktop_action_label(label)
+
+    def _discover_cameras_async(self) -> None:
+        """Probes cameras in a background thread so GUI startup never stalls."""
+        def _worker() -> None:
+            options, hardware_names = CameraDeviceManager.discover_cameras()
+            self.hardware_names = hardware_names
+            self.camera_dropdown.options = options
+            self.camera_dropdown.value = options[0].key if options else "0"
+            self.switch_cam_btn.text = self._get_cam_button_text(self.current_cam_index)
+
+            for ctrl in (self.camera_dropdown, self.switch_cam_btn):
+                if self._is_control_mounted(ctrl):
+                    try:
+                        ctrl.update()
+                    except Exception:
+                        pass
+
+        threading.Thread(target=_worker, daemon=True).start()
 
     @staticmethod
     def _is_control_mounted(control: Optional[ft.Control]) -> bool:
@@ -160,9 +358,18 @@ class CameraPage(ft.Container):
             return False
 
     def _on_mode_changed(self, mode_name: str) -> None:
-        """Callback invoked by InteractionModeController when the user cycles modes."""
+        """Syncs DesktopPage and MiniHUD whenever the persistent mode or drag state changes."""
+        self.active_radial_action_label = mode_name
+        self._sync_desktop_action_label(mode_name)
         if self.mouse_bindings_page and hasattr(self.mouse_bindings_page, "update_active_mode_text"):
             self.mouse_bindings_page.update_active_mode_text(mode_name)
+
+    def _handle_radial_action(self, action: str, x: int, y: int) -> None:
+        """Applies the chosen radial HUD action as the persistent cursor mode."""
+        set_cursor_pos(x, y)
+        label = self.executor.set_radial_action(action)
+        self.active_radial_action_label = label
+        self._sync_desktop_action_label(label)
 
     def _get_cam_button_text(self, index: int) -> str:
         if index < len(self.hardware_names):
@@ -274,6 +481,16 @@ class CameraPage(ft.Container):
 
     def stop_camera(self) -> None:
         self.is_running = False
+        self._mouth_open_frames = 0
+        self._mouth_close_frames = 0
+        self.executor.release_drag()
+        if self._mouth_menu_open:
+            self._mouth_menu_open = False
+            self.radial_menu.cancel()
+        self._unlock_cursor_from_menu()
+        if self.executor.current_mode == "Scroll Mode":
+            self.executor.set_mode("Left Click")
+
         if self.cap is not None:
             self.cap.release()
             self.cap = None
@@ -281,6 +498,12 @@ class CameraPage(ft.Container):
 
     def toggle_hud_mode(self, _e) -> None:
         if self.is_hud_mode:
+            self.hud_widget = MiniHUD(on_restore=self.restore_from_hud)
+            self.hud_widget.update_action(self.hud_live_action_label, refresh=False)
+            self.main_page.add(self.hud_widget)
+
+            self.main_page.window.width = 260
+            self.main_page.window.height = 360
             return
 
         self.is_hud_mode = True
@@ -293,8 +516,8 @@ class CameraPage(ft.Container):
         self.hud_widget = MiniHUD(on_restore=self.restore_from_hud)
         self.main_page.add(self.hud_widget)
 
-        self.main_page.window.width = 250
-        self.main_page.window.height = 320
+        self.main_page.window.width = 260
+        self.main_page.window.height = 340
         self.main_page.window.frameless = False
         self.main_page.window.always_on_top = True
         self.main_page.window.bgcolor = ft.Colors.TRANSPARENT
@@ -326,19 +549,55 @@ class CameraPage(ft.Container):
                 await asyncio.sleep(0.05)
                 continue
 
-            # 1. Head tracking & single-pass facial gesture detection
+            # 1. Head tracking, locked-cursor radial menu on open mouth, and blink detection
             if self.mouse_controller is not None:
                 frame = self.mouse_controller.process_frame(frame)
-                landmarks = getattr(self.mouse_controller, "latest_landmarks", None)
-                if landmarks is not None:
-                    gesture = self.gesture_engine.detect(landmarks)
-                    if gesture:
-                        self.executor.handle_gesture(gesture)
+                if self._mouth_menu_open and self._locked_cursor_pos is not None:
+                    set_cursor_pos(*self._locked_cursor_pos)
 
-                # Safely update live Pitch / Yaw / Blink EAR gauges only when Face Gesture page is mounted
+                p = float(getattr(self.mouse_controller, "latest_pitch", 0.0))
+                y = float(getattr(self.mouse_controller, "latest_yaw", 0.0))
+                landmarks = getattr(self.mouse_controller, "latest_landmarks", None)
+
+                if landmarks is not None:
+                    mar_val = self._calc_mar_from_landmarks(landmarks, frame.shape, pitch=p)
+                    open_thresh = float(getattr(self.gesture_engine, "mar_threshold", 0.35))
+                    close_thresh = open_thresh * 0.62
+
+                    mouth_is_open = (
+                        mar_val > close_thresh if self._mouth_menu_open else mar_val > open_thresh
+                    )
+
+                    if mouth_is_open:
+                        self._mouth_open_frames += 1
+                        self._mouth_close_frames = 0
+                        if not self._mouth_menu_open and self._mouth_open_frames >= 2:
+                            self._mouth_menu_open = True
+                            cx, cy = self._lock_cursor_for_menu()
+                            self.radial_menu.open_at(cx, cy, pitch=p, yaw=y)
+                        elif self._mouth_menu_open:
+                            self.radial_menu.update_head_angle(p, y)
+                    else:
+                        self._mouth_open_frames = 0
+                        if self._mouth_menu_open:
+                            # Freeze sector selection while jaw is closing so closing motion doesn't slip off the option
+                            self._mouth_close_frames += 1
+                            if self._mouth_close_frames >= 2:
+                                was_scrolling = self._is_scroll_mode_active()
+                                self._mouth_menu_open = False
+                                self._mouth_close_frames = 0
+                                self._unlock_cursor_from_menu()
+                                executed = self.radial_menu.close_and_execute()
+                                if executed is None and was_scrolling:
+                                    self._set_scroll_mode(True)
+
+                    if not self._mouth_menu_open:
+                        gesture = self.gesture_engine.detect(landmarks)
+                        if gesture and "mouth" not in str(gesture).lower():
+                            self.executor.handle_gesture(gesture)
+
+                # Safely update live Pitch / Yaw / Blink / Mouth gauges when Face Gesture page is mounted
                 if self._is_control_mounted(self.gesture_determine_page):
-                    p = getattr(self.mouse_controller, "latest_pitch", 0.0)
-                    y = getattr(self.mouse_controller, "latest_yaw", 0.0)
                     self.gesture_determine_page.update_live_data(p, y)
 
             # 2. Render preview frame only when CameraPage or MiniHUD is actually visible

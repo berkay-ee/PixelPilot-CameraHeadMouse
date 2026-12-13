@@ -3,8 +3,31 @@ from typing import Callable, Optional
 import flet as ft
 
 
+def _make_value_badge(initial_text: str, theme: dict) -> ft.Container:
+    side = ft.BorderSide(1, theme["primary"])
+    return ft.Container(
+        content=ft.Text(
+            initial_text,
+            size=14,
+            weight=ft.FontWeight.BOLD,
+            color=theme["primary"],
+        ),
+        padding=ft.Padding.symmetric(horizontal=10, vertical=3),
+        bgcolor=theme["bg"],
+        border_radius=8,
+        border=ft.Border(top=side, bottom=side, left=side, right=side),
+    )
+
+
+def _style_value_badge(badge: ft.Container, theme: dict) -> None:
+    side = ft.BorderSide(1, theme["primary"])
+    badge.bgcolor = theme["bg"]
+    badge.border = ft.Border(top=side, bottom=side, left=side, right=side)
+    badge.content.color = theme["primary"]
+
+
 class AxisThresholdCard(ft.Container):
-    """Reusable live angle gauge and 1..17 threshold selector card for a single head axis."""
+    """Reusable live angle gauge and 1..20 threshold selector card for a single head axis."""
 
     def __init__(
         self,
@@ -16,7 +39,7 @@ class AxisThresholdCard(ft.Container):
         initial_threshold: float,
         on_threshold_change: Callable[[float], None],
         theme: dict,
-        max_angle: float = 18.0,
+        max_angle: float = 20.0,
         bar_width: int = 400,
     ):
         super().__init__()
@@ -34,13 +57,14 @@ class AxisThresholdCard(ft.Container):
         self._buttons: list[tuple[int, ft.Button]] = []
 
         # Live indicator controls
-        self.angle_text = ft.Text(f"Current {axis_label}: 0.0°", size=16, weight=ft.FontWeight.BOLD)
+        self.angle_text = ft.Text(f"Current Head Angle ({axis_label}): 0.0°", size=16, weight=ft.FontWeight.BOLD)
         self.status_text = ft.Text("IDLE", weight=ft.FontWeight.BOLD)
         self.thresh_text = ft.Text(
-            f"{axis_label} Threshold: Current Value ({self.threshold_val:.1f}°)",
+            f"Required {axis_label} Tilt Angle: Level {int(round(self.threshold_val))}",
             size=14,
             weight=ft.FontWeight.BOLD,
         )
+        self.thresh_badge = _make_value_badge(f"Head Tilt: {self.threshold_val:.1f}°", theme)
 
         self.dot = ft.Container(width=16, height=16, border_radius=8, left=bar_width / 2 - 8, top=2)
         self.left_thresh = ft.Container(
@@ -66,6 +90,17 @@ class AxisThresholdCard(ft.Container):
         clamped = max(-self._max_angle, min(self._max_angle, angle))
         return (self._bar_width / 2) + (clamped * (self._bar_width / (self._max_angle * 2)))
 
+    @staticmethod
+    def _make_btn_style(is_active: bool) -> ft.ButtonStyle:
+        return ft.ButtonStyle(
+            padding=0,
+            shape=ft.RoundedRectangleBorder(radius=10),
+            text_style=ft.TextStyle(
+                size=20 if is_active else 16,
+                weight=ft.FontWeight.BOLD if is_active else ft.FontWeight.W_600,
+            ),
+        )
+
     def apply_theme(self, theme: dict) -> None:
         self._theme = theme
         side = ft.BorderSide(1, theme["border"])
@@ -78,17 +113,18 @@ class AxisThresholdCard(ft.Container):
         self.dot.bgcolor = theme["primary"]
         self.bar_bg.bgcolor = theme["border"]
         self.center_line.bgcolor = theme["text_secondary"]
+        _style_value_badge(self.thresh_badge, theme)
 
         self._buttons.clear()
         btn_controls = []
         active_lvl = int(round(self.threshold_val))
-        for lvl in range(1, 18):
+        for lvl in range(1, 21):
             is_active = (lvl == active_lvl)
             btn = ft.Button(
                 str(lvl),
-                width=38,
-                height=36,
-                style=ft.ButtonStyle(padding=0, shape=ft.RoundedRectangleBorder(radius=8)),
+                width=64 if is_active else 52,
+                height=58 if is_active else 48,
+                style=self._make_btn_style(is_active),
                 bgcolor=theme["primary"] if is_active else theme["bg"],
                 color=theme["bg"] if is_active else theme["text"],
                 on_click=lambda _e, level=lvl: self.set_threshold(level),
@@ -111,29 +147,49 @@ class AxisThresholdCard(ft.Container):
             self.bar,
             ft.Row(
                 [
-                    ft.Text(self._neg_label, size=12, color=theme["text_secondary"]),
-                    ft.Text("Center", size=12, color=theme["text_secondary"]),
-                    ft.Text(self._pos_label, size=12, color=theme["text_secondary"]),
+                    ft.Text(f"{self._neg_label} (-{int(self._max_angle)}°)", size=12, color=theme["text_secondary"]),
+                    ft.Text("Center (0°)", size=12, color=theme["text_secondary"]),
+                    ft.Text(f"{self._pos_label} (+{int(self._max_angle)}°)", size=12, color=theme["text_secondary"]),
                 ],
                 alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                 width=self._bar_width,
             ),
-            ft.Divider(height=5, color=ft.Colors.TRANSPARENT),
-            self.thresh_text,
-            ft.Row(btn_controls, spacing=5, scroll=ft.ScrollMode.AUTO),
+            ft.Divider(height=8, color=ft.Colors.TRANSPARENT),
+            ft.Row(
+                [self.thresh_text, self.thresh_badge],
+                spacing=12,
+                wrap=True,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            ),
+            ft.Text(
+                "Degree (°) = Head movement angle from center. Lower (°) triggers with a small tilt; higher (°) requires a wider movement.",
+                size=13,
+                color=theme["text_secondary"],
+            ),
+            ft.Row(
+                btn_controls,
+                wrap=True,
+                spacing=8,
+                run_spacing=8,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            ),
         ])
 
     def set_threshold(self, level: int) -> None:
         self.threshold_val = float(level)
         self._on_threshold_change(self.threshold_val)
 
-        self.thresh_text.value = f"{self._axis_label} Threshold: Current Value ({self.threshold_val:.1f}°)"
+        self.thresh_text.value = f"Required {self._axis_label} Tilt Angle: Level {level}"
+        self.thresh_badge.content.value = f"Head Tilt: {self.threshold_val:.1f}°"
         self.left_thresh.left = self._calc_pos(-self.threshold_val)
         self.right_thresh.left = self._calc_pos(self.threshold_val)
 
         theme = self._theme
         for lvl, btn in self._buttons:
             is_active = (lvl == level)
+            btn.width = 64 if is_active else 52
+            btn.height = 58 if is_active else 48
+            btn.style = self._make_btn_style(is_active)
             btn.bgcolor = theme["primary"] if is_active else theme["bg"]
             btn.color = theme["bg"] if is_active else theme["text"]
             try:
@@ -141,7 +197,7 @@ class AxisThresholdCard(ft.Container):
             except Exception:
                 pass
 
-        for ctrl in (self.thresh_text, self.bar):
+        for ctrl in (self.thresh_text, self.thresh_badge, self.bar):
             try:
                 ctrl.update()
             except Exception:
@@ -149,7 +205,7 @@ class AxisThresholdCard(ft.Container):
 
     def update_live_angle(self, angle: float) -> None:
         self.dot.left = self._calc_pos(angle) - 8
-        self.angle_text.value = f"Current {self._axis_label}: {angle:.1f}°"
+        self.angle_text.value = f"Current Head Angle ({self._axis_label}): {angle:.1f}°"
 
         if angle > self.threshold_val:
             self.status_text.value = f"EXECUTING {self._pos_label.upper()}!"
@@ -169,7 +225,7 @@ class AxisThresholdCard(ft.Container):
 
 
 class BlinkThresholdCard(ft.Container):
-    """Live Eye Aspect Ratio (EAR) gauge and threshold selector card for Blink-to-Click."""
+    """Live eye openness gauge and threshold selector card for Blink-to-Click."""
 
     EAR_PRESETS = [0.06, 0.08, 0.10, 0.12, 0.14, 0.16, 0.18, 0.20, 0.22, 0.24]
     EYE_MODES = [("both", "Both Eyes"), ("left", "Left Wink"), ("right", "Right Wink")]
@@ -197,13 +253,14 @@ class BlinkThresholdCard(ft.Container):
         self._mode_buttons: list[tuple[str, ft.Button]] = []
 
         # Live indicator controls
-        self.ear_text = ft.Text("Current EAR: 0.00 (L: 0.00 | R: 0.00)", size=16, weight=ft.FontWeight.BOLD)
+        self.ear_text = ft.Text("Current Eye Openness: 0.00 (Left: 0.00 | Right: 0.00)", size=16, weight=ft.FontWeight.BOLD)
         self.status_text = ft.Text("OPEN", weight=ft.FontWeight.BOLD)
         self.thresh_text = ft.Text(
-            f"Blink EAR Threshold: {self.threshold_val:.2f} (Triggers when EAR drops below red line)",
+            "Required Eye Closure Level:",
             size=14,
             weight=ft.FontWeight.BOLD,
         )
+        self.thresh_badge = _make_value_badge(f"Eye Closure: {self.threshold_val:.2f}", theme)
 
         self.dot = ft.Container(width=16, height=16, border_radius=8, left=0, top=2)
         self.thresh_line = ft.Container(
@@ -225,6 +282,28 @@ class BlinkThresholdCard(ft.Container):
         clamped = max(0.0, min(self._max_ear, ear))
         return (clamped / self._max_ear) * self._bar_width
 
+    @staticmethod
+    def _make_mode_btn_style(is_active: bool) -> ft.ButtonStyle:
+        return ft.ButtonStyle(
+            padding=ft.Padding.symmetric(horizontal=18 if is_active else 14, vertical=10),
+            shape=ft.RoundedRectangleBorder(radius=10),
+            text_style=ft.TextStyle(
+                size=17 if is_active else 15,
+                weight=ft.FontWeight.BOLD if is_active else ft.FontWeight.W_600,
+            ),
+        )
+
+    @staticmethod
+    def _make_preset_btn_style(is_active: bool) -> ft.ButtonStyle:
+        return ft.ButtonStyle(
+            padding=0,
+            shape=ft.RoundedRectangleBorder(radius=10),
+            text_style=ft.TextStyle(
+                size=18 if is_active else 15,
+                weight=ft.FontWeight.BOLD if is_active else ft.FontWeight.W_600,
+            ),
+        )
+
     def apply_theme(self, theme: dict) -> None:
         self._theme = theme
         side = ft.BorderSide(1, theme["border"])
@@ -236,6 +315,7 @@ class BlinkThresholdCard(ft.Container):
         self.status_text.color = theme["text_secondary"]
         self.dot.bgcolor = theme["primary"]
         self.bar_bg.bgcolor = theme["border"]
+        _style_value_badge(self.thresh_badge, theme)
 
         # Eye trigger mode selector buttons
         self._mode_buttons.clear()
@@ -244,8 +324,8 @@ class BlinkThresholdCard(ft.Container):
             is_active = (mode_key == self.eye_mode)
             btn = ft.Button(
                 label,
-                height=36,
-                style=ft.ButtonStyle(padding=12, shape=ft.RoundedRectangleBorder(radius=8)),
+                height=54 if is_active else 46,
+                style=self._make_mode_btn_style(is_active),
                 bgcolor=theme["primary"] if is_active else theme["bg"],
                 color=theme["bg"] if is_active else theme["text"],
                 on_click=lambda _e, m=mode_key: self.set_eye_mode(m),
@@ -253,7 +333,7 @@ class BlinkThresholdCard(ft.Container):
             self._mode_buttons.append((mode_key, btn))
             mode_controls.append(btn)
 
-        # EAR threshold selector buttons
+        # Eye closure threshold selector buttons
         self._thresh_buttons.clear()
         thresh_controls = []
         closest_val = min(self.EAR_PRESETS, key=lambda v: abs(v - self.threshold_val))
@@ -261,9 +341,9 @@ class BlinkThresholdCard(ft.Container):
             is_active = abs(val - closest_val) < 1e-6
             btn = ft.Button(
                 f"{val:.2f}",
-                width=52,
-                height=36,
-                style=ft.ButtonStyle(padding=0, shape=ft.RoundedRectangleBorder(radius=8)),
+                width=78 if is_active else 66,
+                height=58 if is_active else 48,
+                style=self._make_preset_btn_style(is_active),
                 bgcolor=theme["primary"] if is_active else theme["bg"],
                 color=theme["bg"] if is_active else theme["text"],
                 on_click=lambda _e, v=val: self.set_threshold(v),
@@ -287,18 +367,40 @@ class BlinkThresholdCard(ft.Container):
             ft.Row(
                 [
                     ft.Text("Closed (0.00)", size=12, color=theme["text_secondary"]),
-                    ft.Text("Trigger Zone", size=12, color=ft.Colors.RED),
-                    ft.Text(f"Open ({self._max_ear:.2f})", size=12, color=theme["text_secondary"]),
+                    ft.Text("Click Zone", size=12, color=ft.Colors.RED),
+                    ft.Text(f"Wide Open ({self._max_ear:.2f})", size=12, color=theme["text_secondary"]),
                 ],
                 alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                 width=self._bar_width,
             ),
             ft.Divider(height=8, color=ft.Colors.TRANSPARENT),
             ft.Text("Trigger Eye:", size=14, weight=ft.FontWeight.BOLD, color=theme["text"]),
-            ft.Row(mode_controls, spacing=8),
-            ft.Divider(height=5, color=ft.Colors.TRANSPARENT),
-            self.thresh_text,
-            ft.Row(thresh_controls, spacing=5, scroll=ft.ScrollMode.AUTO),
+            ft.Row(
+                mode_controls,
+                wrap=True,
+                spacing=10,
+                run_spacing=8,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            ),
+            ft.Divider(height=8, color=ft.Colors.TRANSPARENT),
+            ft.Row(
+                [self.thresh_text, self.thresh_badge],
+                spacing=12,
+                wrap=True,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            ),
+            ft.Text(
+                "Eye Openness Ratio (0.00 = fully closed, 0.35 = wide open). Triggers a click when your eye closes below the red line.",
+                size=13,
+                color=theme["text_secondary"],
+            ),
+            ft.Row(
+                thresh_controls,
+                wrap=True,
+                spacing=8,
+                run_spacing=8,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            ),
         ])
 
     def set_eye_mode(self, mode: str) -> None:
@@ -308,6 +410,8 @@ class BlinkThresholdCard(ft.Container):
         theme = self._theme
         for mode_key, btn in self._mode_buttons:
             is_active = (mode_key == mode)
+            btn.height = 54 if is_active else 46
+            btn.style = self._make_mode_btn_style(is_active)
             btn.bgcolor = theme["primary"] if is_active else theme["bg"]
             btn.color = theme["bg"] if is_active else theme["text"]
             try:
@@ -319,14 +423,15 @@ class BlinkThresholdCard(ft.Container):
         self.threshold_val = float(value)
         self._on_threshold_change(self.threshold_val)
 
-        self.thresh_text.value = (
-            f"Blink EAR Threshold: {self.threshold_val:.2f} (Triggers when EAR drops below red line)"
-        )
+        self.thresh_badge.content.value = f"Eye Closure: {self.threshold_val:.2f}"
         self.thresh_line.left = self._calc_pos(self.threshold_val)
 
         theme = self._theme
         for val, btn in self._thresh_buttons:
             is_active = abs(val - value) < 1e-6
+            btn.width = 78 if is_active else 66
+            btn.height = 58 if is_active else 48
+            btn.style = self._make_preset_btn_style(is_active)
             btn.bgcolor = theme["primary"] if is_active else theme["bg"]
             btn.color = theme["bg"] if is_active else theme["text"]
             try:
@@ -334,7 +439,7 @@ class BlinkThresholdCard(ft.Container):
             except Exception:
                 pass
 
-        for ctrl in (self.thresh_text, self.bar):
+        for ctrl in (self.thresh_badge, self.bar):
             try:
                 ctrl.update()
             except Exception:
@@ -350,7 +455,7 @@ class BlinkThresholdCard(ft.Container):
 
         dot_x = max(0.0, min(self._bar_width - 16, self._calc_pos(active_ear) - 8))
         self.dot.left = dot_x
-        self.ear_text.value = f"Current EAR: {active_ear:.2f} (L: {left_ear:.2f} | R: {right_ear:.2f})"
+        self.ear_text.value = f"Current Eye Openness: {active_ear:.2f} (Left: {left_ear:.2f} | Right: {right_ear:.2f})"
 
         if active_ear < self.threshold_val:
             self.status_text.value = "BLINK CLICK!"
@@ -367,7 +472,7 @@ class BlinkThresholdCard(ft.Container):
 
 
 class MouthThresholdCard(ft.Container):
-    """Live Mouth Aspect Ratio (MAR) gauge and threshold selector card for Open-Mouth Action Cycler."""
+    """Live mouth opening gauge and threshold selector card for the Radial Action Menu."""
 
     MAR_PRESETS = [0.25, 0.30, 0.35, 0.40, 0.45, 0.50, 0.55, 0.60, 0.65, 0.70]
 
@@ -389,13 +494,14 @@ class MouthThresholdCard(ft.Container):
         self._thresh_buttons: list[tuple[float, ft.Button]] = []
 
         # Live indicator controls
-        self.mar_text = ft.Text("Current MAR: 0.00", size=16, weight=ft.FontWeight.BOLD)
+        self.mar_text = ft.Text("Current Mouth Opening: 0.00", size=16, weight=ft.FontWeight.BOLD)
         self.status_text = ft.Text("CLOSED", weight=ft.FontWeight.BOLD)
         self.thresh_text = ft.Text(
-            f"Mouth MAR Threshold: {self.threshold_val:.2f} (Triggers when MAR rises above red line)",
+            "Required Mouth Opening Level:",
             size=14,
             weight=ft.FontWeight.BOLD,
         )
+        self.thresh_badge = _make_value_badge(f"Mouth Opening: {self.threshold_val:.2f}", theme)
 
         self.dot = ft.Container(width=16, height=16, border_radius=8, left=0, top=2)
         self.thresh_line = ft.Container(
@@ -417,6 +523,17 @@ class MouthThresholdCard(ft.Container):
         clamped = max(0.0, min(self._max_mar, mar))
         return (clamped / self._max_mar) * self._bar_width
 
+    @staticmethod
+    def _make_preset_btn_style(is_active: bool) -> ft.ButtonStyle:
+        return ft.ButtonStyle(
+            padding=0,
+            shape=ft.RoundedRectangleBorder(radius=10),
+            text_style=ft.TextStyle(
+                size=18 if is_active else 15,
+                weight=ft.FontWeight.BOLD if is_active else ft.FontWeight.W_600,
+            ),
+        )
+
     def apply_theme(self, theme: dict) -> None:
         self._theme = theme
         side = ft.BorderSide(1, theme["border"])
@@ -428,6 +545,7 @@ class MouthThresholdCard(ft.Container):
         self.status_text.color = theme["text_secondary"]
         self.dot.bgcolor = theme["primary"]
         self.bar_bg.bgcolor = theme["border"]
+        _style_value_badge(self.thresh_badge, theme)
 
         self._thresh_buttons.clear()
         thresh_controls = []
@@ -436,9 +554,9 @@ class MouthThresholdCard(ft.Container):
             is_active = abs(val - closest_val) < 1e-6
             btn = ft.Button(
                 f"{val:.2f}",
-                width=52,
-                height=36,
-                style=ft.ButtonStyle(padding=0, shape=ft.RoundedRectangleBorder(radius=8)),
+                width=78 if is_active else 66,
+                height=58 if is_active else 48,
+                style=self._make_preset_btn_style(is_active),
                 bgcolor=theme["primary"] if is_active else theme["bg"],
                 color=theme["bg"] if is_active else theme["text"],
                 on_click=lambda _e, v=val: self.set_threshold(v),
@@ -449,7 +567,7 @@ class MouthThresholdCard(ft.Container):
         self.content = ft.Column([
             ft.Row([
                 ft.Icon(ft.Icons.RECORD_VOICE_OVER, color=theme["primary"]),
-                ft.Text("Open Mouth (Used for Action Cycler)", size=18, weight=ft.FontWeight.BOLD, color=theme["text"]),
+                ft.Text("Open Mouth (Used for Radial Action Menu)", size=18, weight=ft.FontWeight.BOLD, color=theme["text"]),
             ]),
             ft.Divider(height=10, color=ft.Colors.TRANSPARENT),
             ft.Row(
@@ -462,29 +580,46 @@ class MouthThresholdCard(ft.Container):
             ft.Row(
                 [
                     ft.Text("Closed (0.00)", size=12, color=theme["text_secondary"]),
-                    ft.Text("Trigger Zone", size=12, color=ft.Colors.RED),
+                    ft.Text("Menu Trigger Zone", size=12, color=ft.Colors.RED),
                     ft.Text(f"Wide Open ({self._max_mar:.2f})", size=12, color=theme["text_secondary"]),
                 ],
                 alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                 width=self._bar_width,
             ),
             ft.Divider(height=8, color=ft.Colors.TRANSPARENT),
-            self.thresh_text,
-            ft.Row(thresh_controls, spacing=5, scroll=ft.ScrollMode.AUTO),
+            ft.Row(
+                [self.thresh_text, self.thresh_badge],
+                spacing=12,
+                wrap=True,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            ),
+            ft.Text(
+                "Opens the radial action menu around the cursor when mouth opening crosses the red line; close your mouth to trigger the selected action.",
+                size=13,
+                color=theme["text_secondary"],
+            ),
+            ft.Row(
+                thresh_controls,
+                wrap=True,
+                spacing=8,
+                run_spacing=8,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            ),
         ])
 
     def set_threshold(self, value: float) -> None:
         self.threshold_val = float(value)
         self._on_threshold_change(self.threshold_val)
 
-        self.thresh_text.value = (
-            f"Mouth MAR Threshold: {self.threshold_val:.2f} (Triggers when MAR rises above red line)"
-        )
+        self.thresh_badge.content.value = f"Mouth Opening: {self.threshold_val:.2f}"
         self.thresh_line.left = self._calc_pos(self.threshold_val)
 
         theme = self._theme
         for val, btn in self._thresh_buttons:
             is_active = abs(val - value) < 1e-6
+            btn.width = 78 if is_active else 66
+            btn.height = 58 if is_active else 48
+            btn.style = self._make_preset_btn_style(is_active)
             btn.bgcolor = theme["primary"] if is_active else theme["bg"]
             btn.color = theme["bg"] if is_active else theme["text"]
             try:
@@ -492,7 +627,7 @@ class MouthThresholdCard(ft.Container):
             except Exception:
                 pass
 
-        for ctrl in (self.thresh_text, self.bar):
+        for ctrl in (self.thresh_badge, self.bar):
             try:
                 ctrl.update()
             except Exception:
@@ -501,10 +636,10 @@ class MouthThresholdCard(ft.Container):
     def update_live_mar(self, mar: float) -> None:
         dot_x = max(0.0, min(self._bar_width - 16, self._calc_pos(mar) - 8))
         self.dot.left = dot_x
-        self.mar_text.value = f"Current MAR: {mar:.2f}"
+        self.mar_text.value = f"Current Mouth Opening: {mar:.2f}"
 
         if mar > self.threshold_val:
-            self.status_text.value = "CYCLE MODE!"
+            self.status_text.value = "RADIAL MENU!"
             self.status_text.color = ft.Colors.GREEN
         else:
             self.status_text.value = "CLOSED"
@@ -518,14 +653,14 @@ class MouthThresholdCard(ft.Container):
 
 
 class GestureDeterminePage(ft.Container):
-    """GUI view for calibrating head pitch (scroll), yaw (app-switch), eye blink (click), and mouth (action cycler) thresholds."""
+    """GUI view for calibrating head pitch (scroll), yaw (app-switch), eye blink (click), and mouth (radial action menu) thresholds."""
 
     def __init__(self, mouse_controller, current_theme: Optional[dict] = None, gesture_engine=None):
         super().__init__()
         self.mouse_controller = mouse_controller
         self.gesture_engine = gesture_engine
         self.expand = True
-        self.padding = 30
+        self.padding = 10
         self.bgcolor = ft.Colors.TRANSPARENT
 
         self.current_theme = current_theme or {
@@ -639,14 +774,34 @@ class GestureDeterminePage(ft.Container):
         return left_ear, right_ear
 
     @staticmethod
-    def _calc_mar_from_landmarks(landmarks, frame_shape: tuple[int, ...] = (480, 640)) -> float:
-        """Computes aspect-ratio-corrected MAR from MediaPipe FaceMesh landmarks."""
+    def _calc_mar_from_landmarks(
+        landmarks,
+        frame_shape: tuple[int, ...] = (480, 640),
+        pitch: float = 0.0,
+    ) -> float:
+        """Computes 3D pitch-compensated MAR from MediaPipe FaceMesh landmarks."""
         h, w = frame_shape[0], frame_shape[1]
         upper_lip, lower_lip = landmarks[13], landmarks[14]
         left_corner, right_corner = landmarks[61], landmarks[291]
-        v_dist = math.hypot((upper_lip.x - lower_lip.x) * w, (upper_lip.y - lower_lip.y) * h)
-        h_dist = math.hypot((right_corner.x - left_corner.x) * w, (right_corner.y - left_corner.y) * h)
-        return 0.0 if h_dist < 1e-6 else (v_dist / h_dist)
+
+        v_dist = math.hypot(
+            (upper_lip.x - lower_lip.x) * w,
+            (upper_lip.y - lower_lip.y) * h,
+            (upper_lip.z - lower_lip.z) * w,
+        )
+        h_dist = math.hypot(
+            (right_corner.x - left_corner.x) * w,
+            (right_corner.y - left_corner.y) * h,
+            (right_corner.z - left_corner.z) * w,
+        )
+        if h_dist < 1e-6:
+            return 0.0
+
+        mar = v_dist / h_dist
+        if pitch > 0.0:
+            tilt_rad = math.radians(min(35.0, pitch))
+            mar /= max(0.75, math.cos(tilt_rad))
+        return mar
 
     def apply_theme(self, new_theme: dict) -> None:
         self.current_theme = new_theme
@@ -666,7 +821,7 @@ class GestureDeterminePage(ft.Container):
             [
                 ft.Text("Head & Facial Gesture Thresholds", size=28, weight=ft.FontWeight.BOLD, color=theme["text"]),
                 ft.Text(
-                    "Calibrate head pitch/yaw, eye-blink, and open-mouth thresholds. Events trigger when the dot crosses the red line.",
+                    "Set how far you tilt your head (°), close your eyes, or open your mouth to trigger actions.",
                     color=theme["text_secondary"],
                 ),
                 ft.Divider(height=20, color=ft.Colors.TRANSPARENT),

@@ -4,10 +4,6 @@ from typing import Optional
 
 
 class FacialGestureEngine:
-    """
-    Pure landmark-based gesture detector (no camera, no MediaPipe instance, no GUI).
-    Uses aspect-ratio-corrected EAR (Eye Aspect Ratio) and MAR (Mouth Aspect Ratio).
-    """
 
     def __init__(
         self,
