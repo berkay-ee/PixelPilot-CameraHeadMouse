@@ -5,28 +5,55 @@ from src.gui.radial_menu import CrysisRadialMenu
 
 
 PRESET_ACTIONS = [
+    # Mouse & Precision Aiming
     {"key": "left_click", "action": "left_click", "display": "Left Click", "title": "CLICK", "subtitle": "Left"},
     {"key": "right_click", "action": "right_click", "display": "Right Click", "title": "RIGHT", "subtitle": "Click"},
     {"key": "double_click", "action": "double_click", "display": "Double Click", "title": "2x CLICK", "subtitle": "Double"},
     {"key": "drag_drop", "action": "drag_drop", "display": "Drag & Drop", "title": "DRAG", "subtitle": "Grab/Drop"},
     {"key": "scroll_toggle", "action": "scroll_toggle", "display": "Scroll Mode", "title": "SCROLL", "subtitle": "Up/Down"},
-    {"key": "copy", "action": "copy", "display": "Copy", "title": "COPY", "subtitle": "Ctrl+C"},
-    {"key": "paste", "action": "paste", "display": "Paste", "title": "PASTE", "subtitle": "Ctrl+V"},
-    {"key": "cut", "action": "cut", "display": "Cut", "title": "CUT", "subtitle": "Ctrl+X"},
-    {"key": "delete", "action": "delete", "display": "Delete", "title": "DELETE", "subtitle": "Del"},
-    {"key": "app:notepad.exe", "action": "app:notepad.exe", "display": "Notepad", "title": "NOTEPAD", "subtitle": "Notes"},
-    {"key": "app:calc.exe", "action": "app:calc.exe", "display": "Calculator", "title": "CALC", "subtitle": "Math"},
-    {"key": "app:explorer.exe", "action": "app:explorer.exe", "display": "File Explorer", "title": "FILES", "subtitle": "Explorer"},
-    {"key": "app:mspaint.exe", "action": "app:mspaint.exe", "display": "Paint", "title": "PAINT", "subtitle": "Draw"},
-    {"key": "app:https://www.google.com", "action": "app:https://www.google.com", "display": "Web Browser", "title": "BROWSER", "subtitle": "Web"},
-    {"key": "app:ms-settings:", "action": "app:ms-settings:", "display": "Settings", "title": "SETTINGS", "subtitle": "System"},
-    {"key": "app:cmd.exe", "action": "app:cmd.exe", "display": "Command Prompt", "title": "CMD", "subtitle": "Terminal"},
-    {"key": "custom_app", "action": "app:", "display": "Custom App", "title": "APP", "subtitle": "Launch"},
+
+    # Clipboard & Editing
+    {"key": "copy", "action": "copy", "display": "Copy (Ctrl + C)", "title": "COPY", "subtitle": "Ctrl+C"},
+    {"key": "paste", "action": "paste", "display": "Paste (Ctrl + V)", "title": "PASTE", "subtitle": "Ctrl+V"},
+    {"key": "cut", "action": "cut", "display": "Cut (Ctrl + X)", "title": "CUT", "subtitle": "Ctrl+X"},
+    {"key": "delete", "action": "delete", "display": "Delete (Del)", "title": "DELETE", "subtitle": "Del"},
+
+    # Hands-Free Text Input & Communication
+    {"key": "shortcut:voice_typing", "action": "shortcut:voice_typing", "display": "Voice Typing (Win + H)", "title": "DICTATE", "subtitle": "Win+H"},
+    {"key": "app:osk.exe", "action": "app:osk.exe", "display": "On-Screen Keyboard (osk.exe)", "title": "KEYBOARD", "subtitle": "OSK"},
+    {"key": "custom_snippet", "action": "snippet:", "display": "Quick Text Snippet (Custom Macro)", "title": "SNIPPET", "subtitle": "Paste"},
+
+    # Browser Navigation
+    {"key": "shortcut:browser_back", "action": "shortcut:browser_back", "display": "Browser: Back (Alt + Left)", "title": "BACK", "subtitle": "Alt+Left"},
+    {"key": "shortcut:browser_forward", "action": "shortcut:browser_forward", "display": "Browser: Forward (Alt + Right)", "title": "FORWARD", "subtitle": "Alt+Right"},
+    {"key": "shortcut:close_tab", "action": "shortcut:close_tab", "display": "Browser: Close Tab (Ctrl + W)", "title": "CLOSE", "subtitle": "Ctrl+W"},
+    {"key": "shortcut:refresh", "action": "shortcut:refresh", "display": "Browser: Refresh (F5)", "title": "REFRESH", "subtitle": "F5"},
+    {"key": "shortcut:zoom_in", "action": "shortcut:zoom_in", "display": "Browser: Zoom In (Ctrl + +)", "title": "ZOOM +", "subtitle": "Ctrl++"},
+    {"key": "shortcut:zoom_out", "action": "shortcut:zoom_out", "display": "Browser: Zoom Out (Ctrl + -)", "title": "ZOOM -", "subtitle": "Ctrl+-"},
+
+    # Windows & Media Control
+    {"key": "shortcut:switch_window", "action": "shortcut:switch_window", "display": "Windows: Switch Window (Alt + Tab)", "title": "WINDOWS", "subtitle": "Alt+Tab"},
+    {"key": "shortcut:show_desktop", "action": "shortcut:show_desktop", "display": "Windows: Show Desktop (Win + D)", "title": "DESKTOP", "subtitle": "Win+D"},
+    {"key": "shortcut:maximize", "action": "shortcut:maximize", "display": "Windows: Maximize (Win + Up)", "title": "MAXIMIZE", "subtitle": "Win+Up"},
+    {"key": "shortcut:minimize", "action": "shortcut:minimize", "display": "Windows: Minimize (Win + Down)", "title": "MINIMIZE", "subtitle": "Win+Down"},
+    {"key": "shortcut:vol_up", "action": "shortcut:vol_up", "display": "Media: Volume Up", "title": "VOL +", "subtitle": "Louder"},
+    {"key": "shortcut:vol_down", "action": "shortcut:vol_down", "display": "Media: Volume Down", "title": "VOL -", "subtitle": "Quieter"},
+    {"key": "shortcut:vol_mute", "action": "shortcut:vol_mute", "display": "Media: Mute / Unmute", "title": "MUTE", "subtitle": "Audio"},
+
+    # Applications
+    {"key": "app:notepad.exe", "action": "app:notepad.exe", "display": "App: Notepad", "title": "NOTEPAD", "subtitle": "Notes"},
+    {"key": "app:calc.exe", "action": "app:calc.exe", "display": "App: Calculator", "title": "CALC", "subtitle": "Math"},
+    {"key": "app:explorer.exe", "action": "app:explorer.exe", "display": "App: File Explorer", "title": "FILES", "subtitle": "Explorer"},
+    {"key": "app:mspaint.exe", "action": "app:mspaint.exe", "display": "App: Paint", "title": "PAINT", "subtitle": "Draw"},
+    {"key": "app:https://www.google.com", "action": "app:https://www.google.com", "display": "App: Web Browser", "title": "BROWSER", "subtitle": "Web"},
+    {"key": "app:ms-settings:", "action": "app:ms-settings:", "display": "App: Windows Settings", "title": "SETTINGS", "subtitle": "System"},
+    {"key": "app:cmd.exe", "action": "app:cmd.exe", "display": "App: Command Prompt", "title": "CMD", "subtitle": "Terminal"},
+    {"key": "custom_app", "action": "app:", "display": "Custom App (.exe / Path / URL)", "title": "APP", "subtitle": "Launch"},
 ]
 
 
 class RadialMenuPage(ft.Container):
-    """GUI page for customizing radial menu pages, adding Page 4 / Page 5, and assigning up to 6 actions + 1 Page Change button."""
+    """GUI page for customizing radial menu pages, adding Page 4 / Page 5, Quick Text Snippets, and presets."""
 
     MAX_ACTIONS = CrysisRadialMenu.MAX_ACTIONS_PER_PAGE  # 6 actions + 1 Page Switch = 7 max
 
@@ -57,23 +84,32 @@ class RadialMenuPage(ft.Container):
             on_submit=self._rename_current_page,
         )
         self.preset_dropdown = ft.Dropdown(
-            label="Select Action or Application",
-            width=260,
+            label="Select Action, Shortcut, Snippet, or App",
+            width=310,
             options=[
                 ft.dropdown.Option(key=item["key"], text=item["display"])
                 for item in PRESET_ACTIONS
             ],
-            value="app:notepad.exe",
+            value="shortcut:voice_typing",
             on_select=self._on_preset_changed,
         )
         self.custom_label_field = ft.TextField(
-            label="Hexagon Title (max 8 chars)",
-            width=180,
+            label="Hexagon Title (max 8 chars, e.g. EMAIL)",
+            width=210,
             visible=False,
         )
         self.custom_target_field = ft.TextField(
             label="App Executable / Path / URL (e.g. calc.exe)",
-            width=280,
+            width=300,
+            visible=False,
+        )
+        self.snippet_text_field = ft.TextField(
+            label="Quick Text Snippet (Auto-pastes into active text field)",
+            hint_text="e.g. my.email@example.com or Hello! Thanks for your message.",
+            width=420,
+            multiline=True,
+            min_lines=1,
+            max_lines=3,
             visible=False,
         )
 
@@ -99,9 +135,13 @@ class RadialMenuPage(ft.Container):
         return ft.Border(top=side, right=side, bottom=side, left=side)
 
     def _on_preset_changed(self, _e=None) -> None:
-        is_custom = (self.preset_dropdown.value == "custom_app")
-        self.custom_label_field.visible = is_custom
-        self.custom_target_field.visible = is_custom
+        val = self.preset_dropdown.value
+        is_custom_app = (val == "custom_app")
+        is_snippet = (val == "custom_snippet")
+
+        self.custom_label_field.visible = (is_custom_app or is_snippet)
+        self.custom_target_field.visible = is_custom_app
+        self.snippet_text_field.visible = is_snippet
         try:
             self.update()
         except Exception:
@@ -166,7 +206,21 @@ class RadialMenuPage(ft.Container):
             return
 
         selected_key = self.preset_dropdown.value or "left_click"
-        if selected_key == "custom_app":
+        if selected_key == "custom_snippet":
+            snippet_body = self.snippet_text_field.value or ""
+            if not snippet_body.strip():
+                return
+            raw_title = (self.custom_label_field.value or "SNIPPET").strip()
+            short_sub = snippet_body.strip().splitlines()[0][:10]
+            new_item = {
+                "action": f"snippet:{snippet_body}",
+                "display": f"Snippet: {raw_title}",
+                "title": raw_title[:8].upper(),
+                "subtitle": short_sub,
+            }
+            self.custom_label_field.value = ""
+            self.snippet_text_field.value = ""
+        elif selected_key == "custom_app":
             raw_target = (self.custom_target_field.value or "").strip()
             if not raw_target:
                 return
@@ -210,6 +264,19 @@ class RadialMenuPage(ft.Container):
             except Exception:
                 pass
 
+    @staticmethod
+    def _slot_icon_and_detail(action: str) -> tuple[str, str]:
+        if action.startswith("snippet:"):
+            preview = action[8:].strip().replace("\n", " ")
+            if len(preview) > 34:
+                preview = preview[:34] + "..."
+            return ft.Icons.SHORT_TEXT, f'"{preview}"'
+        if action.startswith("app:"):
+            return ft.Icons.APPS, action
+        if action.startswith("shortcut:"):
+            return ft.Icons.KEYBOARD, action
+        return ft.Icons.TOUCH_APP, action
+
     def build_ui(self) -> None:
         theme = self.current_theme
         card_border = self._make_border(theme["border"])
@@ -224,12 +291,10 @@ class RadialMenuPage(ft.Container):
 
         self.page_name_field.value = active_page["name"]
 
-        # Circular navigation chain preview: 1 -> 2 -> 3 -> ... -> 1
         chain_parts = [f"Page {i + 1} ({p['name']})" for i, p in enumerate(pages)]
         chain_parts.append(f"Page 1 ({pages[0]['name']})")
         flow_text = " → ".join(chain_parts)
 
-        # Page selector bar + "+ Add Page" button
         page_tabs: list[ft.Control] = []
         for idx, p in enumerate(pages):
             is_sel = (idx == self.selected_page_idx)
@@ -258,11 +323,9 @@ class RadialMenuPage(ft.Container):
             )
         )
 
-        # Slot list for the selected page (max 6 actions + 1 locked Page Change slot = 7 max)
         slot_rows: list[ft.Control] = []
         for idx, item in enumerate(items):
-            is_app = item["action"].startswith("app:")
-            badge_icon = ft.Icons.APPS if is_app else ft.Icons.TOUCH_APP
+            badge_icon, detail_text = self._slot_icon_and_detail(item["action"])
             slot_rows.append(
                 ft.Container(
                     padding=ft.Padding.symmetric(horizontal=14, vertical=10),
@@ -280,7 +343,7 @@ class RadialMenuPage(ft.Container):
                                 expand=True,
                             ),
                             ft.Text(
-                                item["action"],
+                                detail_text,
                                 size=12,
                                 color=theme["text_secondary"],
                             ),
@@ -297,7 +360,6 @@ class RadialMenuPage(ft.Container):
                 )
             )
 
-        # Always-present 7th slot: circular Page Change button
         slot_rows.append(
             ft.Container(
                 padding=ft.Padding.symmetric(horizontal=14, vertical=12),
@@ -366,7 +428,7 @@ class RadialMenuPage(ft.Container):
                     ),
                     ft.Divider(height=10, color=theme["border"]),
                     ft.Text(
-                        "Add Action or Application (Max 6 items + 1 Page Change button = 7 selections):",
+                        "Add Action, Voice Dictation, Quick Text Snippet, Shortcut, or App (Max 6 + 1 Page Button = 7):",
                         size=14,
                         weight=ft.FontWeight.BOLD,
                         color=theme["text"],
@@ -376,6 +438,7 @@ class RadialMenuPage(ft.Container):
                             self.preset_dropdown,
                             self.custom_label_field,
                             self.custom_target_field,
+                            self.snippet_text_field,
                             ft.FilledButton(
                                 "Add to Page" if can_add_more else "Page Full (7/7)",
                                 icon=ft.Icons.ADD_CIRCLE_OUTLINE,
@@ -401,7 +464,7 @@ class RadialMenuPage(ft.Container):
                             [
                                 ft.Text("Radial Menu Builder", size=28, weight=ft.FontWeight.BOLD, color=theme["text"]),
                                 ft.Text(
-                                    "Customize Page 1 (Mouse), Page 2 (Edit), Page 3 (Apps), or add Page 4 & Page 5.",
+                                    "Customize radial pages with Voice Typing, Quick Text Snippets, Sniper Mode, Browser/Window shortcuts, and Apps.",
                                     size=14,
                                     color=theme["text_secondary"],
                                 ),

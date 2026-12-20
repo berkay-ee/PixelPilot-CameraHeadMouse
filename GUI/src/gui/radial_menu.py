@@ -175,10 +175,10 @@ def get_default_radial_pages() -> list[dict]:
             "name": "APPS",
             "items": [
                 {"action": "app:explorer.exe", "display": "File Explorer", "title": "FILES", "subtitle": "Explorer"},
-                {"action": "app:mspaint.exe", "display": "Paint", "title": "PAINT", "subtitle": "Draw"},
+                {"action": "app:osk.exe", "display": "On-Screen Keyboard", "title": "KEYBOARD", "subtitle": "OSK"},
                 {"action": "app:notepad.exe", "display": "Notepad", "title": "NOTEPAD", "subtitle": "Notes"},
                 {"action": "app:calc.exe", "display": "Calculator", "title": "CALC", "subtitle": "Math"},
-                {"action": "app:https://www.google.com", "display": "Web Browser", "title": "BROWSER", "subtitle": "Web"},
+                {"action": "shortcut:voice_typing", "display": "Voice Typing", "title": "DICTATE", "subtitle": "Win+H"},
                 {"action": "app:ms-settings:", "display": "Settings", "title": "SETTINGS", "subtitle": "System"},
             ],
         },

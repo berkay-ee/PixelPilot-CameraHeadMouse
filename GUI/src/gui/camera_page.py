@@ -10,7 +10,7 @@ import cv2
 import flet as ft
 
 from src.gui.widget import MiniHUD
-from src.gui.radial_menu import CrysisRadialMenu, get_cursor_pos, execute_windows_mouse_action, set_cursor_pos
+from src.gui.radial_menu import CrysisRadialMenu, get_cursor_pos, set_cursor_pos
 from src.core.gesture_control import FacialGestureEngine
 from src.core.mode_control import InteractionModeController
 
@@ -68,7 +68,13 @@ class CameraPage(ft.Container):
         "left_click": "Left Click",
         "double_click": "Double Click",
         "right_click": "Right Click",
+        "drag_drop": "Drag & Drop",
         "scroll_toggle": "Scroll Mode",
+        "precision_toggle": "Precision Mode",
+        "copy": "Copy",
+        "paste": "Paste",
+        "cut": "Cut",
+        "delete": "Delete",
     }
 
     def __init__(
@@ -113,6 +119,7 @@ class CameraPage(ft.Container):
         self._locked_cursor_pos: Optional[tuple[int, int]] = None
         self._saved_sens: Optional[tuple[float, float]] = None
         self.active_radial_action_label: str = "Left Click"
+        self.hud_live_action_label: str = "Left Click"
         self.radial_menu = CrysisRadialMenu(
             on_action_selected=self._handle_radial_action,
             on_selection_changed=self._on_radial_selection_changed,
@@ -214,13 +221,6 @@ class CameraPage(ft.Container):
             mar /= max(0.75, math.cos(tilt_rad))
         return mar
 
-    def _is_scroll_mode_active(self) -> bool:
-        return (
-            "scroll" in self.executor.get_current_mode_name().lower()
-            or bool(getattr(self.mouse_controller, "scroll_mode", False))
-            or bool(getattr(self.mouse_controller, "is_scroll_mode", False))
-        )
-
     def _lock_cursor_for_menu(self) -> tuple[int, int]:
         """Freezes OS cursor movement and deactivates click/drag/edit events while the radial menu is open."""
         cx, cy = get_cursor_pos()
@@ -250,84 +250,37 @@ class CameraPage(ft.Container):
         if self.executor is not None:
             self.executor.set_radial_menu_open(False)
 
-    def _set_scroll_mode(self, enable: bool) -> None:
-        """Switches between normal Cursor Mode and Head-Tilt Scroll Mode across executor and mouse_controller."""
-        # 1. Sync InteractionModeController (self.executor)
-        if hasattr(self.executor, "set_mode"):
-            try:
-                self.executor.set_mode("Scroll Mode" if enable else "Left Click")
-            except Exception:
-                self.executor.set_mode("scroll" if enable else "cursor")
-        elif hasattr(self.executor, "cycle_mode"):
-            for _ in range(8):
-                cur = self.executor.get_current_mode_name().lower()
-                if ("scroll" in cur) == enable:
-                    break
-                self.executor.cycle_mode()
-
-        # 2. Directly configure HeadMouseController so cursor freezes and pitch scrolls up/down
-        mc = self.mouse_controller
-        if mc is not None:
-            if enable:
-                sx = float(getattr(mc, "sensitivity_x", 90.0))
-                sy = float(getattr(mc, "sensitivity_y", 60.0))
-                if sx > 0.0 or sy > 0.0:
-                    self._saved_sens = (sx, sy)
-                mc.sensitivity_x = 0.0
-                mc.sensitivity_y = 0.0
-                mc.scroll_mode = True
-                mc.is_scroll_mode = True
-                mc.scroll_baseline_pitch = float(getattr(mc, "latest_pitch", 0.0))
-            else:
-                mc.scroll_mode = False
-                mc.is_scroll_mode = False
-                mc.scroll_baseline_pitch = None
-                if self._saved_sens is not None:
-                    mc.sensitivity_x, mc.sensitivity_y = self._saved_sens
-                    self._saved_sens = None
-                elif float(getattr(mc, "sensitivity_x", 0.0)) == 0.0:
-                    mc.sensitivity_x = 90.0
-                    mc.sensitivity_y = 60.0
-
-        # 3. Disable dwell clicks while scrolling; restore configured method when exiting scroll mode
-        dc = getattr(self.mouse_bindings_page, "dwell_clicker", None)
-        if dc is not None:
-            if enable:
-                dc.enabled = False
-            else:
-                active_method = getattr(self.mouse_bindings_page, "active_click_method", "dwell")
-                dc.enabled = (active_method == "dwell")
-
     def _sync_desktop_action_label(self, label: str) -> None:
         if self.desktop_page is not None and hasattr(self.desktop_page, "update_radial_action"):
             self.desktop_page.update_radial_action(label)
 
     def _on_radial_selection_changed(self, selected_label: Optional[str]) -> None:
-        """Updates the Desktop Current Action card live while tilting across the radial menu."""
-        display_text = (
-            f"{selected_label} (Selecting...)"
-            if selected_label
-            else self.active_radial_action_label
-        )
+        """Updates DesktopPage and MiniHUD live while hovering/holding on the radial menu."""
+        display_text = selected_label if selected_label else self.active_radial_action_label
+        self.hud_live_action_label = display_text
         self._sync_desktop_action_label(display_text)
+        if self.is_hud_mode and self.hud_widget is not None:
+            self.hud_widget.update_action(display_text)
+
+    def _on_mode_changed(self, mode_name: str) -> None:
+        """Syncs DesktopPage, MiniHUD, and MouseBindings whenever the persistent mode or state changes."""
+        self.active_radial_action_label = mode_name
+        self.hud_live_action_label = mode_name
+        self._sync_desktop_action_label(mode_name)
+        if self.is_hud_mode and self.hud_widget is not None:
+            self.hud_widget.update_action(mode_name)
+        if self.mouse_bindings_page and hasattr(self.mouse_bindings_page, "update_active_mode_text"):
+            self.mouse_bindings_page.update_active_mode_text(mode_name)
 
     def _handle_radial_action(self, action: str, x: int, y: int) -> None:
-        """Executes the chosen radial HUD action when the user closes their mouth."""
-        currently_scrolling = self._is_scroll_mode_active()
-
-        if action == "scroll_toggle":
-            enable_scroll = not currently_scrolling
-            set_cursor_pos(x, y)
-            self._set_scroll_mode(enable_scroll)
-            label = "Scroll Mode" if enable_scroll else "Cursor Mode"
-        else:
-            if currently_scrolling:
-                self._set_scroll_mode(False)
-            execute_windows_mouse_action(action, x, y)
-            label = self.ACTION_LABELS.get(action, "Left Click")
-
+        """Applies the chosen radial HUD action via InteractionModeController."""
+        set_cursor_pos(x, y)
+        label = self.executor.set_radial_action(action)
         self.active_radial_action_label = label
+        self.hud_live_action_label = label
         self._sync_desktop_action_label(label)
+        if self.is_hud_mode and self.hud_widget is not None:
+            self.hud_widget.update_action(label)
 
     def _discover_cameras_async(self) -> None:
         """Probes cameras in a background thread so GUI startup never stalls."""
@@ -356,20 +309,6 @@ class CameraPage(ft.Container):
             return control.page is not None
         except RuntimeError:
             return False
-
-    def _on_mode_changed(self, mode_name: str) -> None:
-        """Syncs DesktopPage and MiniHUD whenever the persistent mode or drag state changes."""
-        self.active_radial_action_label = mode_name
-        self._sync_desktop_action_label(mode_name)
-        if self.mouse_bindings_page and hasattr(self.mouse_bindings_page, "update_active_mode_text"):
-            self.mouse_bindings_page.update_active_mode_text(mode_name)
-
-    def _handle_radial_action(self, action: str, x: int, y: int) -> None:
-        """Applies the chosen radial HUD action as the persistent cursor mode."""
-        set_cursor_pos(x, y)
-        label = self.executor.set_radial_action(action)
-        self.active_radial_action_label = label
-        self._sync_desktop_action_label(label)
 
     def _get_cam_button_text(self, index: int) -> str:
         if index < len(self.hardware_names):
@@ -488,6 +427,7 @@ class CameraPage(ft.Container):
             self._mouth_menu_open = False
             self.radial_menu.cancel()
         self._unlock_cursor_from_menu()
+        
         if self.executor.current_mode == "Scroll Mode":
             self.executor.set_mode("Left Click")
 
@@ -498,12 +438,6 @@ class CameraPage(ft.Container):
 
     def toggle_hud_mode(self, _e) -> None:
         if self.is_hud_mode:
-            self.hud_widget = MiniHUD(on_restore=self.restore_from_hud)
-            self.hud_widget.update_action(self.hud_live_action_label, refresh=False)
-            self.main_page.add(self.hud_widget)
-
-            self.main_page.window.width = 260
-            self.main_page.window.height = 360
             return
 
         self.is_hud_mode = True
@@ -514,10 +448,11 @@ class CameraPage(ft.Container):
             control.visible = False
 
         self.hud_widget = MiniHUD(on_restore=self.restore_from_hud)
+        self.hud_widget.update_action(self.hud_live_action_label, refresh=False)
         self.main_page.add(self.hud_widget)
 
         self.main_page.window.width = 260
-        self.main_page.window.height = 340
+        self.main_page.window.height = 360
         self.main_page.window.frameless = False
         self.main_page.window.always_on_top = True
         self.main_page.window.bgcolor = ft.Colors.TRANSPARENT
@@ -583,13 +518,10 @@ class CameraPage(ft.Container):
                             # Freeze sector selection while jaw is closing so closing motion doesn't slip off the option
                             self._mouth_close_frames += 1
                             if self._mouth_close_frames >= 2:
-                                was_scrolling = self._is_scroll_mode_active()
                                 self._mouth_menu_open = False
                                 self._mouth_close_frames = 0
                                 self._unlock_cursor_from_menu()
-                                executed = self.radial_menu.close_and_execute()
-                                if executed is None and was_scrolling:
-                                    self._set_scroll_mode(True)
+                                self.radial_menu.close_and_execute()
 
                     if not self._mouth_menu_open:
                         gesture = self.gesture_engine.detect(landmarks)
@@ -619,7 +551,7 @@ class CameraPage(ft.Container):
             if self.is_hud_mode and self.hud_widget is not None:
                 p = getattr(self.mouse_controller, "latest_pitch", 0.0)
                 y = getattr(self.mouse_controller, "latest_yaw", 0.0)
-                mode_display = self.executor.get_current_mode_name()
+                mode_display = self.hud_live_action_label
                 cam_stat = f"Cam {self.current_cam_index}"
                 x_val = str(getattr(self.mouse_controller, "sensitivity_x", "-"))
                 y_val = str(getattr(self.mouse_controller, "sensitivity_y", "-"))

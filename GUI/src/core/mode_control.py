@@ -1,19 +1,85 @@
-from typing import Callable, Optional
+import ctypes
+from ctypes import wintypes
 import os
 import subprocess
 import time
+from typing import Callable, Optional
 import pyautogui
 
 pyautogui.FAILSAFE = False
 pyautogui.PAUSE = 0
 
+# Win32 Virtual-Key constants for reliable Windows & Media shortcuts
+VK_CONTROL = 0x11
+VK_UP = 0x26
+VK_DOWN = 0x28
+VK_D = 0x44
+VK_H = 0x48
+VK_LWIN = 0x5B
+VK_VOLUME_MUTE = 0xAD
+VK_VOLUME_DOWN = 0xAE
+VK_VOLUME_UP = 0xAF
+VK_OEM_PLUS = 0xBB
+VK_OEM_MINUS = 0xBD
+KEYEVENTF_KEYUP = 0x0002
+CF_UNICODETEXT = 13
+GMEM_MOVEABLE = 0x0002
+
+
+def _tap_vk(vk_code: int) -> None:
+    user32 = ctypes.windll.user32
+    user32.keybd_event(vk_code, 0, 0, 0)
+    time.sleep(0.015)
+    user32.keybd_event(vk_code, 0, KEYEVENTF_KEYUP, 0)
+
+
+def _send_vk_combo(modifier_vk: int, key_vk: int) -> None:
+    user32 = ctypes.windll.user32
+    user32.keybd_event(modifier_vk, 0, 0, 0)
+    time.sleep(0.02)
+    user32.keybd_event(key_vk, 0, 0, 0)
+    time.sleep(0.02)
+    user32.keybd_event(key_vk, 0, KEYEVENTF_KEYUP, 0)
+    time.sleep(0.015)
+    user32.keybd_event(modifier_vk, 0, KEYEVENTF_KEYUP, 0)
+
+
+def _set_clipboard_unicode(text: str) -> bool:
+    """Copies arbitrary UTF-16LE Unicode text to the Windows clipboard safely."""
+    user32 = ctypes.windll.user32
+    kernel32 = ctypes.windll.kernel32
+
+    kernel32.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
+    kernel32.GlobalAlloc.restype = wintypes.HGLOBAL
+    kernel32.GlobalLock.argtypes = [wintypes.HGLOBAL]
+    kernel32.GlobalLock.restype = wintypes.LPVOID
+    kernel32.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
+    user32.SetClipboardData.argtypes = [wintypes.UINT, wintypes.HANDLE]
+    user32.SetClipboardData.restype = wintypes.HANDLE
+
+    encoded = text.encode("utf-16-le") + b"\x00\x00"
+    if not user32.OpenClipboard(None):
+        return False
+    try:
+        user32.EmptyClipboard()
+        h_mem = kernel32.GlobalAlloc(GMEM_MOVEABLE, len(encoded))
+        if not h_mem:
+            return False
+        ptr = kernel32.GlobalLock(h_mem)
+        if not ptr:
+            return False
+        ctypes.memmove(ptr, encoded, len(encoded))
+        kernel32.GlobalUnlock(h_mem)
+        user32.SetClipboardData(CF_UNICODETEXT, h_mem)
+        return True
+    finally:
+        user32.CloseClipboard()
+
 
 class InteractionModeController:
     """
-    Manages persistent hands-free cursor modes for all radial menu actions:
-    Left Click, Right Click, Double Click, Drag & Drop, Scroll Mode, Copy, Paste, Cut, Delete,
-    and Page 3+ application launches ('app:...').
-    Deactivates all click, drag/drop, and edit events while the radial menu is open.
+    Manages persistent hands-free cursor modes (Left/Right/Double Click, Drag & Drop, Scroll Mode,
+    Copy/Paste/Cut/Delete), quick text snippets, OS shortcuts, and application launches.
     """
 
     CYCLE_MODES = (
@@ -39,11 +105,29 @@ class InteractionModeController:
         "delete": "Delete",
     }
 
+    SHORTCUT_LABELS = {
+        "voice_typing": "Voice Typing (Win+H)",
+        "browser_back": "Browser: Back",
+        "browser_forward": "Browser: Forward",
+        "close_tab": "Browser: Close Tab",
+        "refresh": "Browser: Refresh",
+        "zoom_in": "Browser: Zoom In",
+        "zoom_out": "Browser: Zoom Out",
+        "switch_window": "Switch Window",
+        "show_desktop": "Show Desktop",
+        "maximize": "Maximize Window",
+        "minimize": "Minimize Window",
+        "vol_up": "Volume Up",
+        "vol_down": "Volume Down",
+        "vol_mute": "Volume Mute",
+    }
+
     APP_DISPLAY_NAMES = {
         "notepad.exe": "Notepad",
         "calc.exe": "Calculator",
         "explorer.exe": "File Explorer",
         "mspaint.exe": "Paint",
+        "osk.exe": "On-Screen Keyboard",
         "cmd.exe": "Command Prompt",
         "ms-settings:": "Settings",
     }
@@ -103,7 +187,7 @@ class InteractionModeController:
                 setattr(dc, attr, None)
 
     def set_radial_menu_open(self, is_open: bool) -> None:
-        """Deactivates all click, drag/drop, copy/paste/cut/delete, and dwell triggers while the radial menu is open."""
+        """Deactivates all click, drag/drop, edit, and dwell triggers while the radial menu is open."""
         self.is_radial_menu_open = bool(is_open)
         self._reset_dwell_timer()
 
@@ -132,7 +216,10 @@ class InteractionModeController:
         self.release_drag()
 
         try:
-            if cmd.startswith(("http://", "https://", "ms-")) or os.path.exists(cmd):
+            if cmd.lower() == "osk.exe":
+                sys_osk = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "osk.exe")
+                os.startfile(sys_osk if os.path.exists(sys_osk) else "osk.exe")
+            elif cmd.startswith(("http://", "https://", "ms-")) or os.path.exists(cmd):
                 os.startfile(cmd)
             else:
                 subprocess.Popen(cmd, shell=True)
@@ -153,6 +240,60 @@ class InteractionModeController:
             self.on_mode_changed(status_label)
         return status_label
 
+    def _execute_shortcut(self, shortcut_key: str) -> str:
+        """Dispatches Voice Typing, Browser, Windows, or Media shortcuts immediately on selection."""
+        self.release_drag()
+        key = shortcut_key.strip().lower()
+
+        if key == "voice_typing":
+            _send_vk_combo(VK_LWIN, VK_H)
+        elif key == "browser_back":
+            pyautogui.hotkey("alt", "left")
+        elif key == "browser_forward":
+            pyautogui.hotkey("alt", "right")
+        elif key == "close_tab":
+            pyautogui.hotkey("ctrl", "w")
+        elif key == "refresh":
+            pyautogui.press("f5")
+        elif key == "zoom_in":
+            _send_vk_combo(VK_CONTROL, VK_OEM_PLUS)
+        elif key == "zoom_out":
+            _send_vk_combo(VK_CONTROL, VK_OEM_MINUS)
+        elif key == "switch_window":
+            pyautogui.hotkey("alt", "tab")
+        elif key == "show_desktop":
+            _send_vk_combo(VK_LWIN, VK_D)
+        elif key == "maximize":
+            _send_vk_combo(VK_LWIN, VK_UP)
+        elif key == "minimize":
+            _send_vk_combo(VK_LWIN, VK_DOWN)
+        elif key == "vol_up":
+            _tap_vk(VK_VOLUME_UP)
+        elif key == "vol_down":
+            _tap_vk(VK_VOLUME_DOWN)
+        elif key == "vol_mute":
+            _tap_vk(VK_VOLUME_MUTE)
+
+        status_label = self.SHORTCUT_LABELS.get(key, f"Shortcut: {shortcut_key}")
+        if self.on_mode_changed:
+            self.on_mode_changed(status_label)
+        return status_label
+
+    def _paste_text_snippet(self, snippet_text: str) -> str:
+        """Copies a custom text snippet to the clipboard and pastes it into the active window."""
+        self.release_drag()
+        if snippet_text and _set_clipboard_unicode(snippet_text):
+            time.sleep(0.03)
+            pyautogui.hotkey("ctrl", "v")
+
+        preview = snippet_text.strip().splitlines()[0] if snippet_text.strip() else "Text"
+        if len(preview) > 18:
+            preview = preview[:18] + "..."
+        status_label = f"Snippet: {preview}"
+        if self.on_mode_changed:
+            self.on_mode_changed(status_label)
+        return status_label
+
     def set_mode(self, mode_name: str) -> str:
         """Sets the persistent cursor mode chosen from the radial menu."""
         if mode_name not in self.CYCLE_MODES:
@@ -164,7 +305,6 @@ class InteractionModeController:
         self._mode_index = self.CYCLE_MODES.index(mode_name)
         self._apply_mode_state()
 
-        # When Dwell and Blink are both disabled ("none"), trigger edit/drag actions only after the menu closes
         if self.active_click_method == "none" and (
             mode_name in self.EDIT_MODES or mode_name == "Drag & Drop"
         ):
@@ -176,10 +316,13 @@ class InteractionModeController:
         return self.get_current_mode_name()
 
     def set_radial_action(self, action_key: str) -> str:
-        """Maps a CrysisRadialMenu action key to InteractionModeController state or launches an app."""
+        """Maps a CrysisRadialMenu action key to mode state, snippet, shortcut, or app."""
+        if action_key.startswith("snippet:"):
+            return self._paste_text_snippet(action_key[8:])
+        if action_key.startswith("shortcut:"):
+            return self._execute_shortcut(action_key[9:])
         if action_key.startswith("app:"):
             return self._launch_application(action_key[4:])
-
         if action_key == "scroll_toggle":
             next_mode = "Left Click" if self.current_mode == "Scroll Mode" else "Scroll Mode"
             return self.set_mode(next_mode)

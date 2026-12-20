@@ -1,4 +1,6 @@
 from enum import Enum
+import os
+import sys
 import threading
 import time
 import flet as ft
@@ -10,7 +12,7 @@ from src.gui.template import COLOR_TEMPLATES
 from src.core.dwell_clicker import DwellClicker
 
 APP_NAME = "Pixel Pilot"
-APP_VERSION = "v1.0.0"
+APP_VERSION = "v1.0.1-beta"
 RELEASE_DATE = "2026-12-12"
 
 
@@ -36,10 +38,8 @@ class SystemProfiler:
         threading.Thread(target=self._run, daemon=True).start()
 
     def _run(self) -> None:
+        os.environ["MPLBACKEND"] = "Agg"
         import psutil
-        import matplotlib
-
-        matplotlib.use("Agg")
         import matplotlib.pyplot as plt
 
         process = psutil.Process()
@@ -315,7 +315,8 @@ class PixelPilotApp:
 
 
 def main(page: ft.Page) -> None:
-    profiler = SystemProfiler(duration_seconds=60, output_path="system_performance.pdf")
+    is_frozen_exe = getattr(sys, "frozen", False)
+    profiler = None if is_frozen_exe else SystemProfiler(duration_seconds=60, output_path="system_performance.pdf")
     PixelPilotApp(page, mouse_controller=None, profiler=profiler)
 
 
